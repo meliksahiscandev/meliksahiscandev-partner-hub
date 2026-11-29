@@ -34,3 +34,8 @@ Code rules: no new external services or dependencies without an owner decision c
   - Evidence W47: PH-008's remaining fix and PH-050 went onto the waiting combined branch as single commits with no new branch or card; 5 no-op sprints while nothing was in `spec`. Correct; keep doing this.
   - Before each no-op sprint ends, run `git merge-tree --write-tree origin/main <combined>` and `git merge-tree --write-tree <combined> agent/dev/20261114-cop-gizli`; both clean on 22.11. A conflict is fixed on the branch the same day.
   - Apify (W47 check): Instagram `businessCategoryName` is now `null` instead of the text `"None"` (09.11). We do not read it; if it is ever shown, `null` → "—". TikTok actors: only a search-speed fix (11.11). No code change.
+- **2026-W48**
+  - While `main` is frozen, new P1 work goes onto the combined branch as one commit, never onto a new branch from `origin/main`, unless the sprint task says P0 (W48: two new branches and cards; `agent/dev/20261127-er-ondalik` conflicts with the combined branch in 3 files). If a sprint task says "main'den", follow the charter and write why in the run summary.
+  - To fold a separate branch into the combined branch: `git merge --no-ff` it there, resolve conflicts, run the full test setup, add its PH items to the existing combined card's `why` in one sentence, and close the separate card with "yerine: merge-20261028-eszamanli-duzenleme". Leave the old branch on the remote.
+  - Apify (W48 check): no output change for our four actors since 11.11 (25.11 fix is Instagram Search Scraper only). No code change.
+  - Cloudflare (W48 check): nothing that changes our code; compatibility date stays `2026-09-01`.
