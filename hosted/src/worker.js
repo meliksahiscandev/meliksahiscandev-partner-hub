@@ -78,6 +78,7 @@ function erValuesOk(data) {
   }
   return true;
 }
+const MEMBER_SELF_KEYS = ['name', 'updatedAt'];
 const onlyKeys = (obj, keys) => obj && typeof obj === 'object' && !Array.isArray(obj) && Object.keys(obj).every(k => keys.includes(k));
 const PATH_RE = /^[A-Za-z0-9_\-.~:@+]{1,200}(\/[A-Za-z0-9_\-.~:@+]{1,200}){1,15}$/;
 // Post links (same rules as postKey/isLoginLink in src/core.js): one key per post, sign-in pages are not posts.
@@ -299,7 +300,9 @@ export class Workspace extends DurableObject {
       }
       return op !== 'update' || onlyKeys(data, ['events']);
     }
-    if (col === 'members') return id === user.id || owner;
+    // Members: the owner manages any record; everyone else may only update a display name on their own. Invitations
+    // (inviteIds), email and join dates are written by the server's accept flow only (PH-061).
+    if (col === 'members') return owner || (id === user.id && op === 'update' && !!cur && onlyKeys(data, MEMBER_SELF_KEYS) && (data.name === undefined || (typeof data.name === 'string' && data.name.length <= 120)));
     if (col === 'settings') return admin;
     if (col === 'invites') {
       if (admin) return true;
@@ -317,6 +320,8 @@ export class Workspace extends DurableObject {
       if (data.state) { if (!['approved', 'commented'].includes(data.state) || mf.status !== 'in_review' || cur.data.state === 'draft') return false; }
       if (data.decided && !decidedOk(data.decided, user.id)) return false;
       if (data.comments && !commentsOk(data.comments, cur.data.comments, user.id)) return false;
+      // A new change request on a creator only while the masterfile is in review; resolving stays allowed (PH-053).
+      if (data.comments && mf.status !== 'in_review' && Object.entries(data.comments).some(([k, c]) => !(cur.data.comments || {})[k] && c.kind !== 'note')) return false;
       for (const [aid, a] of Object.entries(data.assignments || {})) {
         const ca = (cur.data.assignments || {})[aid]; if (!ca || ca.removed) return false;
         if (!onlyKeys(a, ['review'])) return false;

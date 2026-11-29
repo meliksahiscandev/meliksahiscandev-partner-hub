@@ -1121,6 +1121,39 @@ def main():
             btn(B, 'Final approval').click(); B.wait_for_selector('.modal')
             check(ok_ and B.locator('#confirm-note').count() == 0 and B.locator('#confirm-ack').count() == 0 and B.locator('.modal button:has-text("Final approval")').is_enabled(), 'PH-050: with the scope complete the window has no note and no tick')
             B.locator('.modal button:has-text("Cancel")').click()
+
+            print('23. Server hardening: own member record and late change requests (PH-061, PH-053)', flush=True)
+            bid = api(B, '/api/me')['body']['id']
+            mp = 'members/' + bid
+            before = api(B, '/api/db/doc?path=' + mp)['body']
+            check(before.get('exists') is True, 'brand can read its own member record')
+            for bad in ({'role': 'owner', 'accountType': 'agency'}, {'inviteIds': {'forged': True}}, {'email': 'someone@else.test'}, {'joinedAt': '2020-01-01T00:00:00.000Z'}, {'name': 'x' * 200}):
+                r = api(B, '/api/db/op', {'op': 'update', 'path': mp, 'data': bad})
+                check(r['status'] == 403, 'PH-061: brand update of own member record with %s refused (got %s)' % (sorted(bad), r['status']))
+            r = api(B, '/api/db/op', {'op': 'set', 'path': mp, 'data': {'inviteIds': {}, 'email': 'buyer@unilever.test'}})
+            check(r['status'] == 403, 'PH-061: brand cannot replace its member record with set (got %s)' % r['status'])
+            check(api(B, '/api/db/op', {'op': 'delete', 'path': mp})['status'] == 403, 'PH-061: brand cannot delete its member record')
+            check(api(B, '/api/db/op', {'op': 'set', 'path': 'members/someoneelse', 'data': {'name': 'x'}})['status'] == 403, 'PH-061: brand cannot write another member record')
+            r = api(B, '/api/db/op', {'op': 'update', 'path': mp, 'data': {'name': 'Buyer Display', 'updatedAt': '2026-11-29T10:00:00.000Z'}})
+            check(r['status'] == 200, 'PH-061: brand may update a display name on its own record (got %s)' % r['status'])
+            after = api(B, '/api/db/doc?path=' + mp)['body']['data']
+            check(after.get('inviteIds') == before['data'].get('inviteIds') and after.get('email') == before['data'].get('email') and 'role' not in after and 'accountType' not in after, 'PH-061: invitations and email on the record unchanged')
+            acc_ = api(B, '/api/me')['body']['access']
+            check(acc_.get('type') == 'customer' and acc_['accounts'].get(PID) == 'admin', 'PH-061: brand access unchanged (%s)' % acc_)
+            # PH-053: after final approval the brand cannot open a new change request; a plain note and the review flow stay.
+            ck = lambda kind, n: {'comments': {'late' + n: {'text': 'Late ' + kind, 'kind': kind, 'resolved': kind == 'note', 'round': 1, 'by': bid, 'role': 'customer', 'at': '2026-11-29T10:00:00.000Z'}}}
+            check(state(A)['projects']['kshort']['masterfile']['status'] == 'approved', 'kshort is final-approved')
+            r = api(B, '/api/db/op', {'op': 'update', 'path': 'influencers/ks3', 'data': ck('change', '1')})
+            check(r['status'] == 403, 'PH-053: new change request after final approval refused (got %s)' % r['status'])
+            r = api(B, '/api/db/op', {'op': 'update', 'path': 'influencers/ks3', 'data': ck('changes', '2')})
+            check(r['status'] == 403, 'PH-053: any non-note kind after final approval refused (got %s)' % r['status'])
+            ks3 = state(A)['influencers']['ks3']
+            check(not any(c.get('kind') != 'note' and not c.get('resolved') for c in (ks3.get('comments') or {}).values()), 'PH-053: the agency sees no open change on the approved creator')
+            check(state(A)['projects']['kfull']['masterfile']['status'] == 'in_review', 'kfull is still in review')
+            r = api(B, '/api/db/op', {'op': 'update', 'path': 'influencers/kf3', 'data': dict(ck('change', '3'), state='commented', decided={'by': bid, 'role': 'customer', 'at': '2026-11-29T10:00:00.000Z'})})
+            check(r['status'] == 200, 'PH-053: during review the brand still requests changes (got %s)' % r['status'])
+            r = api(B, '/api/db/op', {'op': 'update', 'path': 'influencers/kf3', 'data': {'comments': {'late3': {'resolved': True, 'resolvedBy': bid, 'resolvedAt': '2026-11-29T10:01:00.000Z'}}}})
+            check(r['status'] == 200, 'PH-053: resolving an existing comment still allowed (got %s)' % r['status'])
         except Exception as e:
             print('ERROR', type(e).__name__, e, flush=True)
             if not isinstance(e, Fail):
