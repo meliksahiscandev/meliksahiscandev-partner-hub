@@ -15,6 +15,8 @@ const ICONS = {
 function Icon({ n, s }) { s = s || 16; return html`<svg width=${s} height=${s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d=${ICONS[n] || ''}></path></svg>`; }
 function Plat({ p, t }) { return html`<span className=${'plat plat-' + p}>${PLATFORMS[p] ? PLATFORMS[p].short : p}${t ? html`<span className="pt">${TYPE_LABEL[t] || t}</span>` : null}</span>`; }
 function Badge({ cls, children, nodot }) { return html`<span className=${'badge ' + (cls || '') + (nodot ? ' nodot' : '')}>${children}</span>`; }
+// Agency-only hint that an ER was typed in (report or by hand) rather than calculated; customers never see it.
+function ErMark({ calc }) { return html` <span className="tag er-man" title=${'ER typed in. Calculated from the counts: ' + fmtPct(calc)}>manual</span>`; }
 function Avatar({ src, name, cls }) { const ini = String(name || '?').trim().split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase() || '?'; return src ? html`<img className=${cls || ''} src=${src} alt=/>` : html`<span className=${'av ' + (cls || '')} aria-hidden="true">${ini}</span>`; }
 function Spin() { return html`<span className="spin" aria-hidden="true"></span>`; }
 function Card({ title, sub, actions, children, flush, id }) {

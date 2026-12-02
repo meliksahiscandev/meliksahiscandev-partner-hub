@@ -46,20 +46,20 @@ function dashData(s, prs, allPrs) {
     for (const inf of infs) for (const a of asgList(inf)) if (a.publish && a.publish.status === 'live') { const x = { pr, inf, a, m: piecePerf(s, a) }; pieces.push(x); ps.push(x); }
     const withD = ps.filter(x => x.m.has);
     const views = withD.reduce((t, x) => addKnown(t, x.m.views), null), reach = withD.reduce((t, x) => addKnown(t, x.m.reach), null);
-    const eng = withD.reduce((t, x) => addKnown(t, x.m.eng), null), base = withD.reduce((t, x) => t + (x.m.base || 0), 0), engB = withD.reduce((t, x) => t + (x.m.base ? x.m.eng : 0), 0);
+    const eng = withD.reduce((t, x) => addKnown(t, x.m.eng), null), base = withD.reduce((t, x) => t + (x.m.base || 0), 0), engB = withD.reduce((t, x) => t + x.m.erEng, 0);
     perProject.push({ pr, p: partnerOf(s, pr.partnershipId), listed, approved, metrics: m, live: ps.length, withData: withD.length, views, reach, eng, er: base ? engB / base * 100 : null });
   }
   const withData = pieces.filter(x => x.m.has);
   const sum = k => withData.reduce((t, x) => addKnown(t, x.m[k]), null);
-  const base = withData.reduce((t, x) => t + (x.m.base || 0), 0), engB = withData.reduce((t, x) => t + (x.m.base ? x.m.eng : 0), 0);
+  const base = withData.reduce((t, x) => t + (x.m.base || 0), 0), engB = withData.reduce((t, x) => t + x.m.erEng, 0);
   const creators = groupCreators(allRows);
   const byKey = {}; creators.forEach(c => c.rows.forEach(r => { byKey[r.id] = c; }));
   for (const c of creators) Object.assign(c, { live: 0, withData: 0, views: null, reach: null, eng: null, base: 0, engB: 0 });
-  for (const x of pieces) { const c = byKey[x.inf.id]; if (!c) continue; c.live++; if (x.m.has) { c.withData++; c.views = addKnown(c.views, x.m.views); c.reach = addKnown(c.reach, x.m.reach); c.eng = addKnown(c.eng, x.m.eng); c.base += x.m.base || 0; c.engB += x.m.base ? x.m.eng : 0; } }
+  for (const x of pieces) { const c = byKey[x.inf.id]; if (!c) continue; c.live++; if (x.m.has) { c.withData++; c.views = addKnown(c.views, x.m.views); c.reach = addKnown(c.reach, x.m.reach); c.eng = addKnown(c.eng, x.m.eng); c.base += x.m.base || 0; c.engB += x.m.erEng; } }
   creators.forEach(c => { c.er = c.base ? c.engB / c.base * 100 : null; });
   const pidx = participationIndex(s, allPrs || prs); const order = (allPrs || prs).map(x => x.id);
   creators.forEach(c => { const ids = new Set(); c.rows.forEach(r => { ids.add(r.projectId); creatorKeys(r).forEach(k => (pidx[k] || []).forEach(id => ids.add(id))); }); c.projectIds = order.filter(id => ids.has(id)); c.projects = c.projectIds.length; });
-  const group = (keyFn, labelFn) => { const o = {}; withData.forEach(x => { const k = keyFn(x); const g = o[k] = o[k] || { key: k, label: labelFn(x), views: 0, reach: 0, eng: 0, base: 0, engB: 0, n: 0 }; g.views += x.m.views || 0; g.reach += x.m.reach || 0; g.eng += x.m.eng; g.base += x.m.base || 0; g.engB += x.m.base ? x.m.eng : 0; g.n++; }); return Object.values(o).map(g => Object.assign(g, { er: g.base ? g.engB / g.base * 100 : 0 })).sort((a, b) => b.views - a.views); };
+  const group = (keyFn, labelFn) => { const o = {}; withData.forEach(x => { const k = keyFn(x); const g = o[k] = o[k] || { key: k, label: labelFn(x), views: 0, reach: 0, eng: 0, base: 0, engB: 0, n: 0 }; g.views += x.m.views || 0; g.reach += x.m.reach || 0; g.eng += x.m.eng; g.base += x.m.base || 0; g.engB += x.m.erEng; g.n++; }); return Object.values(o).map(g => Object.assign(g, { er: g.base ? g.engB / g.base * 100 : 0 })).sort((a, b) => b.views - a.views); };
   const weeks = {}; pieces.forEach(x => { const w = weekOf(x.a.publish.postedDate || x.a.publish.at); if (!w) return; const g = weeks[w] = weeks[w] || { week: w, posted: 0, views: 0 }; g.posted++; g.views += x.m.views || 0; });
   const profileErs = creators.map(c => c.profileEr).filter(v => v !== null);
   return {
@@ -179,7 +179,7 @@ function creatorScope(s, role, infId) {
   return c ? { c, all, parts } : null;
 }
 function creatorData(s, c, all) {
-  const add = (o, m) => { ['views', 'reach', 'impressions', 'likes', 'comments', 'shares', 'saves', 'eng'].forEach(k => { o[k] = addKnown(o[k], m[k]); }); o.base += m.base || 0; o.engB += m.base ? m.eng : 0; o.withData++; };
+  const add = (o, m) => { ['views', 'reach', 'impressions', 'likes', 'comments', 'shares', 'saves', 'eng'].forEach(k => { o[k] = addKnown(o[k], m[k]); }); o.base += m.base || 0; o.engB += m.erEng; o.withData++; };
   const zero = () => ({ assigned: 0, approved: 0, live: 0, withData: 0, views: null, reach: null, impressions: null, likes: null, comments: null, shares: null, saves: null, eng: null, base: 0, engB: 0 });
   const tot = zero(); const camps = []; const pieces = []; const byDel = {};
   for (const pr of all) {
@@ -250,7 +250,7 @@ function CreatorDashboard({ infId }) {
             <td><${Plat} p=${x.a.platform} t=${x.a.type}/></td>
             <td>${u ? html`<a href=${u} target="_blank" rel="noopener noreferrer" className="row nw" style=${{ gap: '4px', whiteSpace: 'nowrap' }}><${Icon} n="ext" s=${13}/>View post</a>` : html`<span className="t3">—</span>`}${x.m.dup ? html`<div className="xs t3 dup-note">Same post as ${x.m.dup.i.name} · counted once</div>` : null}</td>
             <td>${shot ? html`<img className="thumb" src=${'/_blob/' + pub.shot.assetId} alt=${'Screenshot ' + (pub.shot.name || '')} loading="lazy" onClick=${() => openModal('image', { src: '/_blob/' + pub.shot.assetId, name: pub.shot.name })}/>` : html`<span className="t3">—</span>`}</td>
-            <td className="r num">${v('views')}</td><td className="r num">${v('reach')}</td><td className="r num">${v('likes')}</td><td className="r num">${v('comments')}</td><td className="r num">${v('shares')}</td><td className="r num">${v('saves')}</td><td className="r num">${fmtPct(x.m.er)}</td></tr>`; })
+            <td className="r num">${v('views')}</td><td className="r num">${v('reach')}</td><td className="r num">${v('likes')}</td><td className="r num">${v('comments')}</td><td className="r num">${v('shares')}</td><td className="r num">${v('saves')}</td><td className="r num">${fmtPct(x.m.er)}${role.canAgency && x.m.erManual ? html`<${ErMark} calc=${x.m.erCalc}/>` : null}</td></tr>`; })
             : html`<tr><td colSpan="12" className="t3" style=${{ padding: '20px 12px' }}>No content assigned yet.</td></tr>`}
         </tbody></table></div>
       <//>

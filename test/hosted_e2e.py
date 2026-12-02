@@ -1154,6 +1154,52 @@ def main():
             check(r['status'] == 200, 'PH-053: during review the brand still requests changes (got %s)' % r['status'])
             r = api(B, '/api/db/op', {'op': 'update', 'path': 'influencers/kf3', 'data': {'comments': {'late3': {'resolved': True, 'resolvedBy': bid, 'resolvedAt': '2026-11-29T10:01:00.000Z'}}}})
             check(r['status'] == 200, 'PH-053: resolving an existing comment still allowed (got %s)' % r['status'])
+
+            print('24. Typed-in ER on the Performance window is the ER everyone sees (PH-063)', flush=True)
+            sp = state(A)['projects'][PRID]
+            at = '2026-10-23T10:00:00.000Z'
+            oke = api(A, '/api/db/op', {'op': 'set', 'path': 'projects/erp', 'data': {'name': 'ER Check', 'partnershipId': PID, 'msaId': sp['msaId'], 'brandIds': sp['brandIds'], 'content': [{'platform': 'instagram', 'type': 'reels', 'qty': 2}], 'creators': [{'tier': 'micro', 'count': 2}], 'status': 'active', 'masterfile': {'created': True, 'status': 'approved', 'round': 1, 'approvedAt': at}, 'createdAt': at}})['status'] == 200
+            def einf(iid, name, handle, order, url, perf):
+                a = {'platform': 'instagram', 'type': 'reels', 'createdAt': at, 'review': {'status': 'approved'}, 'publish': {'status': 'live', 'url': url, 'postedDate': '2026-10-25', 'at': '2026-10-25T10:00:00.000Z'}, 'perf': perf}
+                return api(A, '/api/db/op', {'op': 'set', 'path': 'influencers/' + iid, 'data': {'name': name, 'partnershipId': PID, 'projectId': 'erp', 'state': 'approved', 'order': order, 'tier': 'micro', 'platforms': {'instagram': {'enabled': True, 'handle': handle, 'followers': 50000, 'er': 3}}, 'assignments': {iid + 'r': a}, 'createdAt': at}})['status'] == 200
+            oke = oke and einf('erpa', 'Deniz Ay', 'deniz.ay', 1, 'https://www.instagram.com/reel/ERP001/', {'views': 100000, 'likes': 1000, 'comments': 20, 'source': 'public metrics'})
+            oke = oke and einf('erpb', 'Selin Ok', 'selin.ok', 2, 'https://www.instagram.com/reel/ERP002/', {'views': 250000, 'likes': 5000, 'source': 'manual'})
+            check(oke, 'project with Deniz Ay (public metrics) and Selin Ok (manual, no ER) live')
+            nav(A, '#j.erp.performance'); A.wait_for_selector('tr:has-text("Deniz Ay") button:has-text("Update data")', timeout=12000)
+            A.locator('tr:has-text("Deniz Ay") button:has-text("Update data")').click(); A.wait_for_selector('.modal')
+            A.fill('.modal input[aria-label^="Views"]', '1.250.000'); A.fill('.modal input[aria-label^="Likes"]', '12.500'); A.fill('.modal input[aria-label^="Comments"]', ''); A.fill('.modal input[aria-label^="ER"]', '4,5')
+            btn(A, 'Save data').click(); A.wait_for_selector('.modal', state='detached', timeout=20000); A.wait_for_timeout(500)
+            pf = state(A)['influencers']['erpa']['assignments']['erpar']['perf']
+            check(pf.get('er') == 4.5 and pf.get('views') == 1250000 and pf.get('likes') == 12500, 'PH-063: Turkish input stored as views 1250000, likes 12500, ER 4.5 (%s, %s, %s)' % (pf.get('views'), pf.get('likes'), pf.get('er')))
+            check(pf.get('source') == 'public metrics + manual', 'PH-063: source no longer says public metrics alone: %r' % pf.get('source'))
+            check(state(A)['influencers']['erpb']['assignments']['erpbr']['perf'].get('source') == 'manual', 'PH-063: the untouched creator keeps its source')
+            row = A.locator('table.tbl tr:has-text("Deniz Ay"):has(button:has-text("Update data"))')
+            erc = row.locator('td').nth(3)
+            check(erc.inner_text().startswith('4.50%'), 'PH-063: agency Performance data table shows the typed ER: %r' % erc.inner_text())
+            mk = erc.locator('.er-man')
+            check(mk.count() == 1 and '1.00%' in (mk.get_attribute('title') or ''), 'PH-063: agency sees the manual mark with the calculated 1.00%% as a hint (%r)' % (mk.get_attribute('title') if mk.count() else None))
+            check('public metrics + manual' in row.inner_text(), 'PH-063: agency source badge reads public metrics + manual')
+            check(A.locator('table.tbl tr:has-text("Selin Ok"):has(button:has-text("Update data")) td').nth(3).inner_text().strip() == '2.00%', 'PH-063: empty ER is still calculated: Selin Ok 2.00%')
+            ctr = A.locator('table.tbl tr:has-text("Deniz Ay"):not(:has(button))').first
+            check('4.50%' in ctr.inner_text(), 'PH-063: Creators table shows 4.50%% for Deniz Ay (%s)' % re.sub(r'\s+', ' ', ctr.inner_text()))
+            # Weighted by views: (4.5% x 1,250,000 + 5,000) / 1,500,000 = 4.08%
+            kv = A.locator('.kpi:has-text("Engagement rate") .v').inner_text()
+            check(kv == '4.08%', 'PH-063: project ER weights the typed ER by views: %s (expected 4.08%%)' % kv)
+            shot(A, 'h24a_agency_typed_er')
+            nav(A, '#d.i-erpa'); A.wait_for_selector('#creator-content', timeout=12000)
+            cc = A.locator('#creator-content tbody tr').first.locator('td').nth(11)
+            check(cc.inner_text().startswith('4.50%') and cc.locator('.er-man').count() == 1, 'PH-063: agency creator dashboard shows 4.50%% with the manual mark (%r)' % cc.inner_text())
+            nav(A, '#d.j-erp'); A.wait_for_selector('#dash-creators', timeout=12000)
+            check('4.50%' in A.locator('#dash-creators tbody tr:has-text("Deniz Ay")').inner_text(), 'PH-063: project dashboard creator row shows 4.50%')
+            B.wait_for_timeout(800); nav(B, '#j.erp.performance'); B.wait_for_selector('.kpi:has-text("Engagement rate")', timeout=12000)
+            check(B.locator('.kpi:has-text("Engagement rate") .v').inner_text() == '4.08%', 'PH-063: brand sees the same project ER 4.08%')
+            brow = B.locator('table.tbl tr:has-text("Deniz Ay")').last
+            check(brow.locator('td').nth(3).inner_text().strip() == '4.50%', 'PH-063: brand sees 4.50%% for Deniz Ay (%r)' % brow.locator('td').nth(3).inner_text())
+            check(B.locator('.er-man').count() == 0 and 'public metrics' not in B.locator('main').inner_text() and 'manual' not in brow.inner_text(), 'PH-063: brand sees no source or manual mark')
+            shot(B, 'h24b_brand_typed_er')
+            nav(B, '#d.i-erpa'); B.wait_for_selector('#creator-content', timeout=12000)
+            bc = B.locator('#creator-content tbody tr').first.locator('td').nth(11)
+            check(bc.inner_text().strip() == '4.50%' and B.locator('.er-man').count() == 0, 'PH-063: brand creator dashboard shows 4.50%% without the mark (%r)' % bc.inner_text())
         except Exception as e:
             print('ERROR', type(e).__name__, e, flush=True)
             if not isinstance(e, Fail):

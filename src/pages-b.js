@@ -710,11 +710,11 @@ function PerformanceTab({ pr, p, infs }) {
   const sum = k => withData.reduce((t, x) => t + (x.m[k] || 0), 0);
   const views = sum('views'), reach = sum('reach'), eng = withData.reduce((t, x) => t + x.m.eng, 0);
   const baseSum = withData.reduce((t, x) => t + (x.m.base || 0), 0);
-  const erAll = baseSum ? withData.reduce((t, x) => t + (x.m.base ? x.m.eng : 0), 0) / baseSum * 100 : null;
-  const group = (keyFn, labelFn) => { const o = {}; withData.forEach(x => { const k = keyFn(x); const g = o[k] = o[k] || { key: k, label: labelFn(x), views: 0, eng: 0, base: 0, n: 0 }; g.views += x.m.views || 0; g.eng += x.m.base ? x.m.eng : 0; g.base += x.m.base || 0; g.n++; }); return Object.values(o); };
+  const erAll = baseSum ? withData.reduce((t, x) => t + x.m.erEng, 0) / baseSum * 100 : null;
+  const group = (keyFn, labelFn) => { const o = {}; withData.forEach(x => { const k = keyFn(x); const g = o[k] = o[k] || { key: k, label: labelFn(x), views: 0, eng: 0, base: 0, n: 0 }; g.views += x.m.views || 0; g.eng += x.m.erEng; g.base += x.m.base || 0; g.n++; }); return Object.values(o); };
   const byD = group(x => x.a.platform + ':' + x.a.type, x => dLabel(x.a.platform, x.a.type));
   const byT = group(x => x.i.tier || 'other', x => TIERS[x.i.tier] ? TIERS[x.i.tier].label : 'Other');
-  const byC = {}; withData.forEach(x => { const o = byC[x.i.id] = byC[x.i.id] || { inf: x.i, views: 0, reach: 0, eng: 0, base: 0, engB: 0, n: 0 }; o.views += x.m.views || 0; o.reach += x.m.reach || 0; o.eng += x.m.eng; o.base += x.m.base || 0; o.engB += x.m.base ? x.m.eng : 0; o.n++; });
+  const byC = {}; withData.forEach(x => { const o = byC[x.i.id] = byC[x.i.id] || { inf: x.i, views: 0, reach: 0, eng: 0, base: 0, engB: 0, n: 0 }; o.views += x.m.views || 0; o.reach += x.m.reach || 0; o.eng += x.m.eng; o.base += x.m.base || 0; o.engB += x.m.erEng; o.n++; });
   const creators = Object.values(byC).sort((a, b) => b.views - a.views || b.eng - a.eng);
   const perInf = infs.map(i => ({ i, live: asgList(i).filter(a => a.publish && a.publish.status === 'live') })).filter(x => x.live.length);
   const publicable = live.filter(x => x.a.type !== 'story' && safeUrl(x.a.publish.url));
@@ -756,11 +756,11 @@ function PerformanceTab({ pr, p, infs }) {
       ${creators.map((c, i) => html`<tr key=${c.inf.id}><td className="idx">${i + 1}</td><td><strong>${c.inf.name}</strong>${c.inf.removedLive ? html` <${Badge} cls="outline">removed creator<//>` : null}</td><td>${TIERS[c.inf.tier] ? TIERS[c.inf.tier].short : '—'}</td><td className="r num">${c.n}</td><td className="r num">${fmtInt(c.views)}</td><td className="r num">${fmtInt(c.reach)}</td><td className="r num">${fmtInt(c.eng)}</td><td className="r num">${fmtPct(c.base ? c.engB / c.base * 100 : null)}</td></tr>`)}
     </tbody></table></div><//>` : null}
     <${Card} title="Performance data by creator" sub=${'Upload what each creator sends: Excel exports or insight screenshots. Files are kept in ' + pr.name + ' / ' + FOLDERS.perf + '.'} flush=${true}>
-      <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Influencer</th><th>Live pieces</th><th className="r">Views</th><th className="r">ER</th><th>Source</th><th className="r"></th></tr></thead><tbody>
-        ${perInf.map(({ i, live: ls }) => { const ms = ls.map(a => piecePerf(store, a)); const has = ms.filter(x => x.has).length; const v = ms.reduce((t, x) => addKnown(t, x.views), null); const b = ms.reduce((t, x) => t + (x.base || 0), 0); const e = ms.reduce((t, x) => t + (x.base ? x.eng : 0), 0); const srcs = Array.from(new Set(ls.map(a => a.perf && a.perf.source).filter(Boolean))); return html`<tr key=${i.id}>
+      <div className="tbl-wrap"><table className="tbl"><thead><tr><th>Influencer</th><th>Live pieces</th><th className="r">Views</th><th className="r">ER</th><th>${role.canAgency ? 'Source' : 'Data'}</th><th className="r"></th></tr></thead><tbody>
+        ${perInf.map(({ i, live: ls }) => { const ms = ls.map(a => piecePerf(store, a)); const has = ms.filter(x => x.has).length; const v = ms.reduce((t, x) => addKnown(t, x.views), null); const b = ms.reduce((t, x) => t + (x.base || 0), 0); const e = ms.reduce((t, x) => t + x.erEng, 0); const ec = ms.reduce((t, x) => t + (x.base ? x.eng || 0 : 0), 0); const man = ms.some(x => x.erManual); const srcs = Array.from(new Set(ls.map(a => a.perf && a.perf.source).filter(Boolean))); return html`<tr key=${i.id}>
           <td><strong>${i.name}</strong>${i.removedLive ? html` <${Badge} cls="outline">removed creator<//>` : null}</td><td><div className="row" style=${{ gap: '4px' }}>${ls.map(a => html`<${Plat} key=${a.id} p=${a.platform} t=${a.type}/>`)}</div></td>
-          <td className="r num">${has && v !== null ? fmtInt(v) : '—'}</td><td className="r num">${has ? fmtPct(b ? e / b * 100 : null) : '—'}</td>
-          <td>${has ? html`<${Badge} cls=${has === ls.length ? 'ok' : 'warn'}>${has}/${ls.length} · ${srcs.join(', ') || 'manual'}<//>` : html`<${Badge} cls="warn">No data<//>`}</td>
+          <td className="r num">${has && v !== null ? fmtInt(v) : '—'}</td><td className="r num">${has ? fmtPct(b ? e / b * 100 : null) : '—'}${has && man && role.canAgency ? html`<${ErMark} calc=${b ? ec / b * 100 : null}/>` : null}</td>
+          <td>${has ? html`<${Badge} cls=${has === ls.length ? 'ok' : 'warn'}>${has}/${ls.length}${role.canAgency ? ' · ' + (srcs.join(', ') || 'manual') : ' with data'}<//>` : html`<${Badge} cls="warn">No data<//>`}</td>
           <td className="r">${role.canAgency ? html`<button className=${'btn btn-sm' + (has ? '' : ' btn-primary')} onClick=${() => openModal('perf', { p, pr, inf: i })}>${has ? 'Update data' : 'Add performance data'}</button>` : null}</td></tr>`; })}
       </tbody></table></div><//>
   </div>`;
@@ -780,7 +780,10 @@ function PerfModal({ p, pr, inf }) {
   const ctl = useRef(null);
   useEffect(() => () => ctl.current && ctl.current.abort(), []);
   const addFiles = fs => { const okF = fs.filter(f => /\.(xlsx|csv|pdf|png|jpe?g|webp)$/i.test(f.name)); if (okF.length < fs.length) toast('Some files were skipped. Use Excel (.xlsx), CSV, PDF or images.', 'warn'); setFiles(cur => cur.concat(okF)); };
-  const setCell = (aid, k, v) => setRows(r => Object.assign({}, r, { [aid]: Object.assign({}, r[aid], { [k]: v }) }));
+  const [typed, setTyped] = useState({});
+  const setCell = (aid, k, v) => { setRows(r => Object.assign({}, r, { [aid]: Object.assign({}, r[aid], { [k]: v }) })); setTyped(t => t[aid] ? t : Object.assign({}, t, { [aid]: true })); };
+  // Numbers typed by hand are labelled as such, so a piece never claims 'public metrics' alone after a manual edit.
+  const srcFor = a => { const s0 = source || (a.perf && a.perf.source) || ''; return !s0 ? 'manual' : typed[a.id] && !s0.includes('manual') ? s0 + ' + manual' : s0; };
   const publicable = live.filter(a => a.type !== 'story' && safeUrl(a.publish && a.publish.url));
   const fetchPublic = async () => {
     setStatus('Fetching public metrics…'); let got = 0; const errs = [];
@@ -834,9 +837,9 @@ function PerfModal({ p, pr, inf }) {
         ids.push(r.file.id);
       }
       const upd = {};
-      live.forEach(a => { const r = rows[a.id] || {}; const perf = { updatedAt: nowIso(), updatedBy: store.me.id || null, source: source || (a.perf && a.perf.source) || 'manual', note: r.note || '' }; PERF_FIELDS.forEach(([k]) => { perf[k] = parseNum(r[k]); }); perf.fileIds = ((a.perf && a.perf.fileIds) || []).concat(ids); upd[a.id] = { perf }; });
+      live.forEach(a => { const r = rows[a.id] || {}; const perf = { updatedAt: nowIso(), updatedBy: store.me.id || null, source: srcFor(a), note: r.note || '' }; PERF_FIELDS.forEach(([k]) => { perf[k] = parseNum(r[k]); }); perf.fileIds = ((a.perf && a.perf.fileIds) || []).concat(ids); upd[a.id] = { perf }; });
       await dbx.update('influencers', inf.id, { assignments: upd });
-      logEvent('perf.save', { pid: p.id, prid: pr.id, ref: inf.id, refName: inf.name, text: 'Saved performance data for ' + inf.name + ' (' + plural(live.length, 'piece') + (ids.length ? ', ' + plural(ids.length, 'report file') : '') + ')', meta: { source: source || 'manual', files: ids.length } });
+      logEvent('perf.save', { pid: p.id, prid: pr.id, ref: inf.id, refName: inf.name, text: 'Saved performance data for ' + inf.name + ' (' + plural(live.length, 'piece') + (ids.length ? ', ' + plural(ids.length, 'report file') : '') + ')', meta: { source: source || (Object.keys(typed).length ? 'manual' : ''), files: ids.length } });
     }, 'Performance data saved');
     setStatus(''); if (ok !== false) closeModal();
   };

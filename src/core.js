@@ -377,9 +377,13 @@ function perfOf(a) {
   const views = n('views'), reach = n('reach'), impressions = n('impressions'), likes = n('likes'), comments = n('comments'), shares = n('shares'), saves = n('saves');
   const eng = [likes, comments, shares, saves].reduce((t, v) => t + (v || 0), 0);
   const base = views || reach || impressions || 0;
-  const er = n('er') !== null ? n('er') : (base ? eng / base * 100 : null);
-  const has = [views, reach, impressions, likes, comments, shares, saves, n('er')].some(v => v !== null);
-  return { views, reach, impressions, likes, comments, shares, saves, eng, base, er, has };
+  // A typed-in ER (creator report or manual entry) wins over the calculated one. erEng is the engagement count that
+  // ER weighting uses, so totals weight a typed-in ER by views (or reach) exactly like a calculated one.
+  const erIn = n('er'), erCalc = base ? eng / base * 100 : null;
+  const er = erIn !== null ? erIn : erCalc;
+  const erEng = base ? (erIn !== null ? erIn * base / 100 : eng) : 0;
+  const has = [views, reach, impressions, likes, comments, shares, saves, erIn].some(v => v !== null);
+  return { views, reach, impressions, likes, comments, shares, saves, eng, base, er, erCalc, erManual: erIn !== null, erEng, has };
 }
 // Post links: one key per post, so the same post pasted twice (with '/', '?igsh=…', 'www.' or other casing) is recognised.
 function postKey(u) {
@@ -403,7 +407,7 @@ function dupPieces(s) {
 // perfOf for totals: a repeated post link adds nothing (its numbers already count on the first piece).
 function piecePerf(s, a) {
   const m = perfOf(a); const d = dupPieces(s).get(a.id); if (!d) return m;
-  return Object.assign({}, m, { views: null, reach: null, impressions: null, likes: null, comments: null, shares: null, saves: null, eng: null, base: 0, er: null, dup: d });
+  return Object.assign({}, m, { views: null, reach: null, impressions: null, likes: null, comments: null, shares: null, saves: null, eng: null, base: 0, er: null, erCalc: null, erManual: false, erEng: 0, dup: d });
 }
 // Other live pieces already using this post link (excluding piece `aid`).
 const postLinkUses = (s, url, aid) => { const k = postKey(url); const out = []; if (k) (s.influencers || []).forEach(i => asgList(i).forEach(a => { if (a.id !== aid && a.publish && a.publish.status === 'live' && postKey(a.publish.url) === k) out.push({ i, a }); })); return out; };
