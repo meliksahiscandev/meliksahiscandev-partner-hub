@@ -358,9 +358,9 @@ const resultInfsOf = (s, prid) => infsOf(s, prid).concat(s.influencers.filter(i 
 const mfReopened = mf => !!mf && mf.status !== 'approved' && !!mf.approvedAt;
 // What a creator's assigned pieces are doing, for the remove dialog and its audit event ("2 live, 1 in review").
 function workOf(inf) {
-  const as = asgList(inf); const isLive = a => !!(a.publish && a.publish.status === 'live');
-  const live = as.filter(isLive).length, approved = as.filter(a => !isLive(a) && reviewState(a).key === 'approved').length;
-  const notStarted = as.filter(a => !isLive(a) && reviewState(a).key === 'none').length, review = as.length - live - approved - notStarted;
+  const as = asgList(inf);
+  const live = as.filter(isLivePiece).length, approved = as.filter(a => !isLivePiece(a) && reviewState(a).key === 'approved').length;
+  const notStarted = as.filter(a => !isLivePiece(a) && reviewState(a).key === 'none').length, review = as.length - live - approved - notStarted;
   const text = [[live, 'live'], [review, 'in review'], [approved, 'approved, not posted'], [notStarted, 'not started']].filter(x => x[0]).map(x => x[0] + ' ' + x[1]).join(', ');
   return { total: as.length, live, review, approved, notStarted, text };
 }
@@ -417,6 +417,9 @@ function infState(inf) {
   if (inf.state === 'commented') return openChanges(inf.comments).length ? { label: 'Changes requested', cls: 'crit' } : { label: 'Revised · ready to resend', cls: 'info' };
   return { label: 'Draft · not sent', cls: '' };
 }
+const isLivePiece = a => !!(a && a.publish && a.publish.status === 'live');
+// The piece as it is stored now: an open window may still hold an older copy of it.
+const currentPiece = (infId, aid) => { const i = store.influencers.find(x => x.id === infId); const a = i && (i.assignments || {})[aid]; return a && !a.removed ? a : null; };
 function reviewState(a) {
   const st = (a.review && a.review.status) || 'none';
   if (st === 'approved') return { key: st, label: 'Approved', cls: 'ok' };

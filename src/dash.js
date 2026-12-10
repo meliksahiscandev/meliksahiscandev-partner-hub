@@ -59,7 +59,7 @@ function dashData(s, prs, allPrs) {
   creators.forEach(c => { c.er = c.base ? c.engB / c.base * 100 : null; });
   const pidx = participationIndex(s, allPrs || prs); const order = (allPrs || prs).map(x => x.id);
   creators.forEach(c => { const ids = new Set(); c.rows.forEach(r => { ids.add(r.projectId); creatorKeys(r).forEach(k => (pidx[k] || []).forEach(id => ids.add(id))); }); c.projectIds = order.filter(id => ids.has(id)); c.projects = c.projectIds.length; });
-  const group = (keyFn, labelFn) => { const o = {}; withData.forEach(x => { const k = keyFn(x); const g = o[k] = o[k] || { key: k, label: labelFn(x), views: 0, reach: 0, eng: 0, base: 0, engB: 0, n: 0 }; g.views += x.m.views || 0; g.reach += x.m.reach || 0; g.eng += x.m.eng; g.base += x.m.base || 0; g.engB += x.m.erEng; g.n++; }); return Object.values(o).map(g => Object.assign(g, { er: g.base ? g.engB / g.base * 100 : 0 })).sort((a, b) => b.views - a.views); };
+  const group = (keyFn, labelFn) => { const o = {}; withData.forEach(x => { const k = keyFn(x); const g = o[k] = o[k] || { key: k, label: labelFn(x), views: null, reach: null, eng: null, base: 0, engB: 0, n: 0 }; ['views', 'reach', 'eng'].forEach(f => { g[f] = addKnown(g[f], x.m[f]); }); g.base += x.m.base || 0; g.engB += x.m.erEng; g.n++; }); return Object.values(o).map(g => Object.assign(g, { er: g.base ? g.engB / g.base * 100 : null })).sort((a, b) => known(b.views) - known(a.views)); };
   const weeks = {}; pieces.forEach(x => { const w = weekOf(x.a.publish.postedDate || x.a.publish.at); if (!w) return; const g = weeks[w] = weeks[w] || { week: w, posted: 0, views: 0 }; g.posted++; g.views += x.m.views || 0; });
   const profileErs = creators.map(c => c.profileEr).filter(v => v !== null);
   return {
@@ -196,7 +196,7 @@ function creatorData(s, c, all) {
   }
   tot.er = tot.base ? tot.engB / tot.base * 100 : null;
   pieces.sort((x, y) => (y.isLive - x.isLive) || String(y.date).localeCompare(String(x.date)));
-  return { camps, pieces, tot, partnerships: new Set(camps.map(x => x.pr.partnershipId)).size, byDel: Object.values(byDel).map(g => Object.assign(g, { er: g.base ? g.engB / g.base * 100 : 0 })).sort((a, b) => b.views - a.views) };
+  return { camps, pieces, tot, partnerships: new Set(camps.map(x => x.pr.partnershipId)).size, byDel: Object.values(byDel).map(g => Object.assign(g, { er: g.base ? g.engB / g.base * 100 : null })).sort((a, b) => known(b.views) - known(a.views)) };
 }
 function CreatorDashboard({ infId }) {
   const { s, role, go, openModal } = useCtx();

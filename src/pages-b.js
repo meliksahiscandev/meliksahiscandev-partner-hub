@@ -566,6 +566,14 @@ function ReviewTab({ pr, infs }) {
     logEvent(isChange ? 'preview.request_change' : 'preview.comment', Object.assign({ ref: a.id, refName: i.name, text: (isChange ? 'Requested changes on ' : 'Replied on ') + dLabel(a.platform, a.type) + ' by ' + i.name + ': “' + text.slice(0, 140) + (text.length > 140 ? '…' : '') + '”' }, ctx));
   };
   const resolve = (i, a, cid) => act(async () => { await dbx.update('influencers', i.id, { assignments: { [a.id]: { review: { comments: { [cid]: { resolved: true, resolvedBy: store.me.id || null, resolvedAt: nowIso() } } } } } }); logEvent('preview.resolve', Object.assign({ ref: a.id, refName: i.name, text: 'Resolved a comment on ' + dLabel(a.platform, a.type) + ' by ' + i.name }, ctx)); });
+  // The way back from an approval given by mistake: only before posting, only by the agency (the server refuses it for customers).
+  const reopen = (i, a) => openModal('confirm', { title: 'Reopen this content for review?', body: dLabel(a.platform, a.type) + ' by ' + i.name + ' goes back to the customer, who approves it or asks for changes again. Preview versions and comments stay as they are.', confirmLabel: 'Reopen for review', onConfirm: async () => {
+    const now = currentPiece(i.id, a.id);
+    if (!now || isLivePiece(now) || reviewState(now).key !== 'approved') return toast('This piece changed in the meantime, so it was not reopened.', 'warn');
+    await dbx.update('influencers', i.id, { assignments: { [a.id]: { review: { status: 'submitted', reopened: actor() } } } });
+    logEvent('preview.reopen', Object.assign({ ref: a.id, refName: i.name, text: 'Reopened ' + dLabel(a.platform, a.type) + ' by ' + i.name + ' for review' }, ctx));
+    toast('Reopened. The customer can approve or comment again.');
+  } });
   const filters = [['all', 'All'], ['submitted', 'Awaiting customer'], ['changes', 'Changes requested'], ['none', 'Not submitted'], ['approved', 'Approved']];
   return html`<div className="stack">
     <${ViewOnlyNote} pid=${pr.partnershipId} what="approve or comment on content"/>
@@ -577,6 +585,8 @@ function ReviewTab({ pr, infs }) {
         <td className="full" data-label="Preview">${url ? html`<div className="cs"><a href=${url} target="_blank" rel="noopener noreferrer" className="row nw" style=${{ gap: '4px' }}><${Icon} n="ext" s=${13}/>Open preview</a><span className="stat">v${vers.length} · ${fmtWhen(curV.at)}</span>${curV.note ? html`<span className="t3 xs">${curV.note}</span>` : null}</div>` : html`<span className="t3">—</span>`}</td>
         <td className="r full acts"><div className="row" style=${{ justifyContent: 'flex-end', gap: '4px' }}>
           ${role.canAgency && rs.key !== 'approved' ? html`<button className=${'btn btn-sm' + (rs.key === 'none' || rs.key === 'changes' ? ' btn-primary' : '')} onClick=${() => openModal('preview', { inf: i, a, pr })}>${rs.key === 'none' ? 'Submit preview' : rs.key === 'changes' ? 'Submit revision' : 'Replace link'}</button>` : null}
+          ${role.canAgency && rs.key === 'approved' && !isLivePiece(a) ? html`<button className="btn btn-sm" onClick=${() => reopen(i, a)}>Reopen for review</button>` : null}
+          ${role.asCustomer && canAct && rs.key === 'approved' && !isLivePiece(a) ? html`<span className="t3 xs reopen-note">Need a change? Ask the agency to reopen it.</span>` : null}
           ${role.asCustomer && canAct && rs.key === 'submitted' ? html`<${Fragment}><button className="btn btn-sm btn-ok" onClick=${() => approve(i, a)}><${Icon} n="check" s=${13}/>Approve</button><button className="btn btn-sm" onClick=${() => setCommenting(commenting === a.id ? null : a.id)}><${Icon} n="comment" s=${13}/>Comment</button><//>` : null}
           ${role.canAgency && cms.length ? html`<button className="btn btn-sm btn-ghost" onClick=${() => setCommenting(commenting === a.id ? null : a.id)}>Reply</button>` : null}
         </div></td></tr>
@@ -675,6 +685,8 @@ function PublishModal({ p, pr, inf, a }) {
     const u = checkUrl(); if (!u) return;
     if (dupSame) return toast('This post link is already saved for ' + useText(dupSame) + '. Each piece needs its own post.', 'crit');
     if (warnKey && ack !== warnKey) { setAck(warnKey); return; }
+    const now = currentPiece(inf.id, a.id);
+    if (now && !isLivePiece(now) && reviewState(now).key !== 'approved') return toast('This piece was reopened for review. It can be posted once the customer approves it again.', 'crit');
     setBusy('Saving');
     const ok = await act(async () => {
       let shotData = pub.shot || null;
@@ -707,15 +719,15 @@ function PerformanceTab({ pr, p, infs }) {
   const live = []; infs.forEach(i => asgList(i).forEach(a => { if (a.publish && a.publish.status === 'live') live.push({ i, a, m: piecePerf(store, a) }); }));
   if (!live.length) return html`<${Empty} title="Stage 5 · Performance data">Once content is posted, add each creator's report (Excel or insight screenshots). Claude reads the numbers into one dashboard.<//>`;
   const withData = live.filter(x => x.m.has);
-  const sum = k => withData.reduce((t, x) => t + (x.m[k] || 0), 0);
-  const views = sum('views'), reach = sum('reach'), eng = withData.reduce((t, x) => t + x.m.eng, 0);
+  const sum = k => withData.reduce((t, x) => addKnown(t, x.m[k]), null);
+  const views = sum('views'), reach = sum('reach'), eng = sum('eng');
   const baseSum = withData.reduce((t, x) => t + (x.m.base || 0), 0);
   const erAll = baseSum ? withData.reduce((t, x) => t + x.m.erEng, 0) / baseSum * 100 : null;
-  const group = (keyFn, labelFn) => { const o = {}; withData.forEach(x => { const k = keyFn(x); const g = o[k] = o[k] || { key: k, label: labelFn(x), views: 0, eng: 0, base: 0, n: 0 }; g.views += x.m.views || 0; g.eng += x.m.erEng; g.base += x.m.base || 0; g.n++; }); return Object.values(o); };
+  const group = (keyFn, labelFn) => { const o = {}; withData.forEach(x => { const k = keyFn(x); const g = o[k] = o[k] || { key: k, label: labelFn(x), views: null, eng: 0, base: 0, n: 0 }; g.views = addKnown(g.views, x.m.views); g.eng += x.m.erEng; g.base += x.m.base || 0; g.n++; }); return Object.values(o); };
   const byD = group(x => x.a.platform + ':' + x.a.type, x => dLabel(x.a.platform, x.a.type));
   const byT = group(x => x.i.tier || 'other', x => TIERS[x.i.tier] ? TIERS[x.i.tier].label : 'Other');
-  const byC = {}; withData.forEach(x => { const o = byC[x.i.id] = byC[x.i.id] || { inf: x.i, views: 0, reach: 0, eng: 0, base: 0, engB: 0, n: 0 }; o.views += x.m.views || 0; o.reach += x.m.reach || 0; o.eng += x.m.eng; o.base += x.m.base || 0; o.engB += x.m.erEng; o.n++; });
-  const creators = Object.values(byC).sort((a, b) => b.views - a.views || b.eng - a.eng);
+  const byC = {}; withData.forEach(x => { const o = byC[x.i.id] = byC[x.i.id] || { inf: x.i, views: null, reach: null, eng: null, base: 0, engB: 0, n: 0 }; ['views', 'reach', 'eng'].forEach(k => { o[k] = addKnown(o[k], x.m[k]); }); o.base += x.m.base || 0; o.engB += x.m.erEng; o.n++; });
+  const creators = Object.values(byC).sort((a, b) => known(b.views) - known(a.views) || known(b.eng) - known(a.eng));
   const perInf = infs.map(i => ({ i, live: asgList(i).filter(a => a.publish && a.publish.status === 'live') })).filter(x => x.live.length);
   const publicable = live.filter(x => x.a.type !== 'story' && safeUrl(x.a.publish.url));
   const refreshPublic = async () => {
@@ -742,15 +754,15 @@ function PerformanceTab({ pr, p, infs }) {
     ${role.canAgency && socialOn() && publicable.length ? html`<div className="between"><span className="t3 small">Views, likes, comments, shares and saves of live posts and reels can be read from the public post. Reach, impressions and stories come from the creator's report.</span><button className="btn btn-sm" id="perf-refresh" disabled=${!!pulling} onClick=${refreshPublic}>${pulling ? html`<${Spin}/> ${pulling}` : html`<${Icon} n="refresh" s=${13}/>Refresh public metrics`}</button></div>` : null}
     <div className="kpis">
       <${Kpi} l="Live content" v=${live.length} s=${withData.length + ' with data'}/>
-      <${Kpi} l="Views" v=${fmtK(views)} s=${fmtInt(views)}/>
-      <${Kpi} l="Reach" v=${fmtK(reach)} s=${fmtInt(reach)}/>
+      <${Kpi} l="Views" v=${fmtK(views)} s=${kpiSub(views)}/>
+      <${Kpi} l="Reach" v=${fmtK(reach)} s=${kpiSub(reach)}/>
       <${Kpi} l="Engagements" v=${fmtK(eng)} s="likes + comments + shares + saves"/>
       <${Kpi} l="Engagement rate" v=${fmtPct(erAll)} s="engagements ÷ views (or reach)"/>
       <${Kpi} l="Data coverage" v=${withData.length + '/' + live.length} cls=${withData.length < live.length ? 'warn' : 'ok'} s=${plural(live.length - withData.length, 'piece') + ' missing data'}/>
     </div>
     ${withData.length ? html`<div className="grid2">
       <${Card} title="Views by deliverable"><${HBars} rows=${byD.map(o => ({ key: o.key, label: o.label + ' (' + o.n + ')', value: o.views }))} fmt=${fmtK}/><//>
-      <${Card} title="Engagement rate by creator type"><${HBars} rows=${byT.map(o => ({ key: o.key, label: o.label, value: o.base ? o.eng / o.base * 100 : 0 }))} fmt=${fmtPct}/><//>
+      <${Card} title="Engagement rate by creator type"><${HBars} rows=${byT.map(o => ({ key: o.key, label: o.label, value: o.base ? o.eng / o.base * 100 : null }))} fmt=${fmtPct}/><//>
     </div>
     <${Card} title="Creators" flush=${true}><div className="tbl-wrap"><table className="tbl"><thead><tr><th>#</th><th>Influencer</th><th>Type</th><th className="r">Pieces</th><th className="r">Views</th><th className="r">Reach</th><th className="r">Engagements</th><th className="r">ER</th></tr></thead><tbody>
       ${creators.map((c, i) => html`<tr key=${c.inf.id}><td className="idx">${i + 1}</td><td><strong>${c.inf.name}</strong>${c.inf.removedLive ? html` <${Badge} cls="outline">removed creator<//>` : null}</td><td>${TIERS[c.inf.tier] ? TIERS[c.inf.tier].short : '—'}</td><td className="r num">${c.n}</td><td className="r num">${fmtInt(c.views)}</td><td className="r num">${fmtInt(c.reach)}</td><td className="r num">${fmtInt(c.eng)}</td><td className="r num">${fmtPct(c.base ? c.engB / c.base * 100 : null)}</td></tr>`)}

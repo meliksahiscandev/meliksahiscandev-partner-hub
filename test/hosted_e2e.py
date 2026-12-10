@@ -1200,6 +1200,77 @@ def main():
             nav(B, '#d.i-erpa'); B.wait_for_selector('#creator-content', timeout=12000)
             bc = B.locator('#creator-content tbody tr').first.locator('td').nth(11)
             check(bc.inner_text().strip() == '4.50%' and B.locator('.er-man').count() == 0, 'PH-063: brand creator dashboard shows 4.50%% without the mark (%r)' % bc.inner_text())
+
+            print('25. Approved content can be reopened before posting (PH-069), unknown reach shows a dash (PH-010)', flush=True)
+            sp = state(A)['projects'][PRID]
+            at = '2026-11-20T10:00:00.000Z'
+            okr = api(A, '/api/db/op', {'op': 'set', 'path': 'projects/rvw', 'data': {'name': 'Review Reopen', 'partnershipId': PID, 'msaId': sp['msaId'], 'brandIds': sp['brandIds'], 'content': [{'platform': 'instagram', 'type': 'reels', 'qty': 2}, {'platform': 'tiktok', 'type': 'post', 'qty': 1}], 'creators': [{'tier': 'micro', 'count': 2}], 'status': 'active', 'masterfile': {'created': True, 'status': 'approved', 'round': 1, 'approvedAt': at}, 'createdAt': at}})['status'] == 200
+            def rvinf(iid, name, plat, asg, order):
+                return api(A, '/api/db/op', {'op': 'set', 'path': 'influencers/' + iid, 'data': {'name': name, 'partnershipId': PID, 'projectId': 'rvw', 'state': 'approved', 'order': order, 'tier': 'micro', 'platforms': {plat: {'enabled': True, 'handle': iid + '.x', 'followers': 40000, 'er': 3}}, 'assignments': asg, 'createdAt': at}})['status'] == 200
+            rv0 = {'status': 'submitted', 'current': 'v1', 'submittedAt': at, 'versions': {'v1': {'url': 'https://drive.google.com/file/d/rvw1', 'note': '', 'at': at}}, 'comments': {'c0': {'text': 'Logo daha görünür olsun', 'kind': 'change', 'resolved': True, 'by': bid, 'role': 'customer', 'at': at}}}
+            okr = okr and rvinf('rva', 'Çağla Er', 'instagram', {'ra1': {'platform': 'instagram', 'type': 'reels', 'createdAt': at, 'review': rv0}}, 1)
+            okr = okr and rvinf('rvb', 'Çağrı Işık', 'tiktok', {'rb1': {'platform': 'tiktok', 'type': 'post', 'createdAt': at, 'review': {'status': 'approved'}, 'publish': {'status': 'live', 'url': 'https://www.tiktok.com/@cagri/video/901', 'postedDate': '2026-11-22', 'at': at}, 'perf': {'views': 88000, 'likes': 4000, 'comments': 120, 'source': 'public metrics'}}}, 2)
+            check(okr, 'project with one preview waiting for the brand and one live TikTok without reach')
+            piece = lambda: state(A)['influencers']['rva']['assignments']['ra1']
+            rowsel = '#review-table tr:has-text("Çağla Er")'
+            nav(B, '#j.rvw.review'); B.wait_for_selector(rowsel + ' button:has-text("Approve")', timeout=12000)
+            check(B.locator('.reopen-note').count() == 0, 'PH-069: no reopen note while the piece waits for the brand')
+            B.locator(rowsel + ' button:has-text("Approve")').click(); toast(B, 'Content approved')
+            B.wait_for_selector(rowsel + ' .reopen-note')
+            check('Ask the agency to reopen it' in B.locator(rowsel).inner_text() and B.locator('.reopen-note').count() == 1 and B.locator('#review-table button:has-text("Reopen")').count() == 0, 'PH-069: the brand sees how to ask for a change on the approved piece only, and no Reopen button')
+            shot(B, 'h25a_brand_approved_note')
+            r = api(B, '/api/db/op', {'op': 'update', 'path': 'influencers/rva', 'data': {'assignments': {'ra1': {'review': {'status': 'submitted'}}}}})
+            check(r['status'] == 403, 'PH-069: the server still refuses a brand reopening its approval (%s)' % r['status'])
+            r = api(B, '/api/db/op', {'op': 'update', 'path': 'influencers/rva', 'data': {'assignments': {'ra1': {'review': {'reopened': {'by': bid, 'role': 'customer', 'at': at}}}}}})
+            check(r['status'] == 403, 'PH-069: the brand cannot write the reopen mark either (%s)' % r['status'])
+            # An agency View member sees no Reopen button; Edit brings it.
+            nav(A, '#team'); A.wait_for_selector('text=Agency team')
+            A.select_option('select[aria-label="Role for mira@gamesmedya.test"]', 'member'); toast(A, 'Role updated')
+            A.wait_for_selector('select[aria-label="Access for mira@gamesmedya.test"]'); A.select_option('select[aria-label="Access for mira@gamesmedya.test"]', 'view'); toast(A, 'Access set to View')
+            D.wait_for_selector('#view-only', timeout=12000)
+            nav(D, '#j.rvw.review'); D.wait_for_selector(rowsel, timeout=12000)
+            check('Approved' in D.locator(rowsel).inner_text() and D.locator('#review-table button:has-text("Reopen")').count() == 0, 'PH-069: an agency View member sees the approved piece without a Reopen button')
+            r = api(D, '/api/db/op', {'op': 'update', 'path': 'influencers/rva', 'data': {'assignments': {'ra1': {'review': {'status': 'submitted'}}}}})
+            check(r['status'] == 403, 'PH-069: the server refuses the View member too (%s)' % r['status'])
+            A.select_option('select[aria-label="Access for mira@gamesmedya.test"]', 'edit'); toast(A, 'Access set to Edit')
+            D.wait_for_selector(rowsel + ' button:has-text("Reopen for review")', timeout=12000)
+            check(True, 'PH-069: a Member with Edit gets the Reopen button')
+            # D opens the posting window, then the owner reopens the piece: the older window must not post it.
+            nav(D, '#j.rvw.submission'); D.locator('tr:has-text("Çağla Er") button:has-text("Content submitted")').click(); D.wait_for_selector('#pub-url')
+            nav(A, '#j.rvw.review'); A.wait_for_selector(rowsel + ' button:has-text("Reopen for review")', timeout=12000)
+            check(A.locator('#review-table tr:has-text("Çağrı Işık") button:has-text("Reopen")').count() == 0, 'PH-069: no Reopen button on a live piece')
+            shot(A, 'h25b_agency_reopen_button')
+            A.locator(rowsel + ' button:has-text("Reopen for review")').click(); A.wait_for_selector('.modal')
+            check('approves it or asks for changes again' in A.locator('.modal').inner_text() and piece()['review']['status'] == 'approved', 'PH-069: a confirmation window explains it, nothing is written before the confirmation')
+            shot(A, 'h25c_reopen_confirm')
+            A.locator('.modal button:has-text("Reopen for review")').click(); A.wait_for_selector('.modal', state='detached'); toast(A, 'Reopened.')
+            A.wait_for_selector(rowsel + ' .badge:has-text("Awaiting customer")')
+            rv = piece()['review']; mine_ = api(A, '/api/me')['body']['id']
+            check(rv['status'] == 'submitted' and rv['reopened'].get('by') == mine_ and rv['reopened'].get('at'), 'PH-069: the piece waits for the brand again, with who and when')
+            check(rv['current'] == 'v1' and rv['versions'] == rv0['versions'] and rv['comments'] == rv0['comments'], 'PH-069: preview versions and comments are unchanged')
+            D.wait_for_timeout(1200)
+            D.fill('#pub-url', 'https://www.instagram.com/reel/RVW001/'); D.click('#pub-save'); toast(D, 'reopened for review')
+            check(not piece().get('publish'), 'PH-069: a posting window opened before the reopening does not post the piece')
+            D.locator('.modal button:has-text("Cancel")').click()
+            A.wait_for_timeout(600)
+            ev = [e for d in state(B).get('audit', {}).values() for e in (d.get('events') or {}).values() if e.get('act') == 'preview.reopen' and e.get('prid') == 'rvw']
+            check(len(ev) == 1 and ev[0].get('by') == mine_ and ev[0].get('at') and 'Çağla Er' in ev[0]['text'], 'PH-069: the activity log records the reopening with who and when, visible to the brand (%s)' % (ev[0]['text'] if ev else None))
+            B.wait_for_selector(rowsel + ' button:has-text("Approve")', timeout=12000)
+            check(B.locator(rowsel + ' button:has-text("Comment")').count() == 1 and B.locator('.reopen-note').count() == 0, 'PH-069: the brand gets Approve and Comment again')
+            B.locator(rowsel + ' button:has-text("Comment")').click(); B.locator('#review-table textarea').fill('Başlık değişsin'); btn(B, 'Request changes').click()
+            B.wait_for_selector(rowsel + ' .badge:has-text("Changes requested")')
+            check(piece()['review']['status'] == 'changes', 'PH-069: after the reopening the brand can ask for changes')
+            # PH-010: project Performance, reach known for nobody yet.
+            for pg, who in ((A, 'agency'), (B, 'brand')):
+                nav(pg, '#j.rvw.performance'); pg.wait_for_selector('.kpi:has-text("Reach")', timeout=12000)
+                kp = pg.locator('.kpi:has(.l:text-is("Reach"))')
+                crow = pg.locator('table.tbl tr:has-text("Çağrı Işık")').first.locator('td')
+                check(kp.locator('.v').inner_text() == '—' and kp.locator('.s').inner_text() == 'no data', 'PH-010: %s project Performance, Reach KPI is — with "no data"' % who)
+                check(crow.nth(4).inner_text() == '88,000' and crow.nth(5).inner_text() == '—' and crow.nth(7).inner_text() == '4.68%', 'PH-010: %s Creators table, views 88,000, reach —, ER unchanged (%s)' % (who, [crow.nth(n).inner_text() for n in (4, 5, 7)]))
+            shot(B, 'h25d_brand_reach_unknown')
+            r = api(A, '/api/db/op', {'op': 'update', 'path': 'influencers/rvb', 'data': {'assignments': {'rb1': {'perf': {'reach': 0}}}}})
+            B.wait_for_function('() => [...document.querySelectorAll(".kpi")].some(k => k.querySelector(".l").textContent === "Reach" && k.querySelector(".v").textContent === "0")', timeout=12000)
+            check(r['status'] == 200 and B.locator('table.tbl tr:has-text("Çağrı Işık")').first.locator('td').nth(5).inner_text() == '0', 'PH-010: a reported reach of 0 stays 0')
         except Exception as e:
             print('ERROR', type(e).__name__, e, flush=True)
             if not isinstance(e, Fail):
