@@ -369,7 +369,9 @@ function cmtList(obj) { return Object.entries(obj || {}).map(([id, c]) => Object
 const openChanges = obj => cmtList(obj).filter(c => c.kind === 'change' && !c.resolved);
 const filesOf = (s, pid) => s.files.filter(f => f.partnershipId === pid && f.status === 'active').sort(byCreated);
 // The files a role may list: customers (and the agency's customer preview) never see agency-only working files.
-const filesFor = (s, role) => role && role.asCustomer ? s.files.filter(f => !agencyOnlyFile(f)) : s.files;
+// Customers only ever see stored files: agency-internal imports and failed or unfinished uploads stay with the agency (PH-071).
+const customerSeesFile = f => !agencyOnlyFile(f) && f.status !== 'failed' && f.status !== 'uploading';
+const filesFor = (s, role) => role && role.asCustomer ? s.files.filter(customerSeesFile) : s.files;
 const enabledPlats = inf => Object.keys(PLATFORMS).filter(k => inf.platforms && inf.platforms[k] && inf.platforms[k].enabled);
 function perfOf(a) {
   const p = (a && a.perf) || {};
@@ -590,7 +592,7 @@ function visibleEvents(s, role, filter) {
   filter = filter || {};
   return allEvents(s).filter(e => {
     if (role.isCustomer && (e.scope === 'agency' || !e.pid || !role.accounts[e.pid])) return false;
-    if (role.asCustomer && e.meta && agencyOnlyFile(e.meta)) return false;
+    if (role.asCustomer && ((e.meta && agencyOnlyFile(e.meta)) || e.act === 'file.upload_failed')) return false;
     if (filter.pid && e.pid !== filter.pid) return false;
     if (filter.prid && e.prid !== filter.prid) return false;
     return true;
@@ -680,7 +682,7 @@ async function ingestFile(file, meta, onStep) {
     return { file: Object.assign({ id }, base, done) };
   } catch (e) {
     try { await dbx.update('files', id, { status: 'failed', error: errText(e), failedAt: nowIso() }); } catch (x) { }
-    logEvent('file.upload_failed', { pid: base.partnershipId, prid: base.projectId, ref: id, refName: name, scope: agencyOnlyFile(base) ? 'agency' : undefined, text: 'Upload failed: ' + name + ' — ' + errText(e), meta: { sha256: sha } });
+    logEvent('file.upload_failed', { pid: base.partnershipId, prid: base.projectId, ref: id, refName: name, scope: 'agency', text: 'Upload failed: ' + name + ' — ' + errText(e), meta: { sha256: sha } });
     throw e;
   }
 }

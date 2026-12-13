@@ -536,6 +536,42 @@ def main():
             shot(B, 'h15b_brand_files_no_import')
             nav(A, '#files'); A.wait_for_selector('h1:has-text("Files")'); A.wait_for_timeout(400)
             check(A.locator('#files-q').count() == 1 and A.locator('tr:has-text("creators.xlsx")').count() >= 1, 'agency Files & storage still lists the import file')
+            # Failed uploads are the agency's to retry: the brand never receives the file record or its log line (PH-071).
+            big = OUT / 'buyuk_video_taslak.pdf'; big.write_bytes(b'%PDF-1.4\n' + b'0' * (21 * 1024 * 1024))
+            nav(A, '#p.' + PID + '.overview'); A.wait_for_selector('h1:has-text("Unilever")')
+            fin(A, 'Add supporting materials').set_input_files(str(big))
+            for _ in range(60):
+                st = state(A)
+                if any(v.get('name') == 'buyuk_video_taslak.pdf' and v.get('status') == 'failed' for v in st.get('files', {}).values()): break
+                A.wait_for_timeout(500)
+            check(A.locator('text=over 20 MB').count() >= 1, 'agency sees why the upload failed (over 20 MB)')
+            big.unlink()
+            FAILF = [k for k, v in st['files'].items() if v.get('name') == 'buyuk_video_taslak.pdf']
+            check(len(FAILF) == 1 and st['files'][FAILF[0]]['status'] == 'failed', 'agency keeps the failed upload record (status failed)')
+            for _ in range(30):
+                aev = [e for d in state(A).get('audit', {}).values() for e in (d.get('events') or {}).values() if e.get('act') == 'file.upload_failed' and e.get('ref') in FAILF]
+                if aev: break
+                A.wait_for_timeout(500)
+            check(len(aev) == 1 and aev[0].get('scope') == 'agency', 'failed upload is logged once, agency-scoped (%s)' % [(e.get('scope'), e.get('text', '')[:40]) for e in aev])
+            sb = state(B)
+            check(not any(v.get('status') in ('failed', 'uploading') for v in sb.get('files', {}).values()) and FAILF[0] not in sb.get('files', {}), 'brand sync carries no failed or unfinished upload')
+            check(api(B, '/api/db/doc?path=files/' + FAILF[0])['body']['exists'] is False, 'brand direct read of the failed upload: exists false')
+            bl = api(B, '/api/db/list?col=files')
+            check(bl['status'] == 200 and not any(d['path'] == 'files/' + FAILF[0] for d in bl['body']['docs']), 'brand file listing has no failed upload')
+            bev = [e for d in sb.get('audit', {}).values() for e in (d.get('events') or {}).values()]
+            check(not any(e.get('act') == 'file.upload_failed' for e in bev) and not any(e.get('ref') == FAILF[0] for e in bev), 'brand activity log has no upload failed line')
+            # Older unscoped failure events (written before this fix) are filtered on the server too.
+            day = sorted(d for d in st.get('audit', {}))[-1]
+            r = api(A, '/api/db/op', {'op': 'update', 'path': 'audit/' + day, 'data': {'events': {'legacyfail1': {'id': 'legacyfail1', 'at': '2026-12-10T06:04:00.000Z', 'by': None, 'act': 'file.upload_failed', 'pid': PID, 'ref': FAILF[0], 'refName': 'empty.pdf', 'text': 'Upload failed: empty.pdf'}}}})
+            check(r['status'] == 200 and not any(e.get('act') == 'file.upload_failed' for d in state(B).get('audit', {}).values() for e in (d.get('events') or {}).values()), 'an unscoped upload failed event still never reaches the brand')
+            nav(B, '#p.' + PID + '.files'); B.wait_for_selector('.folder-nav'); B.wait_for_timeout(400)
+            check(B.locator('text=buyuk_video_taslak.pdf').count() == 0 and B.locator('text=Upload failed').count() == 0, 'brand partnership Files tab: no failed upload')
+            nav(B, '#p.' + PID + '.activity'); B.wait_for_timeout(500)
+            check(B.locator('text=Upload failed').count() == 0, 'brand activity: no upload failed line')
+            shot(B, 'h15x_brand_no_failed_upload')
+            nav(A, '#p.' + PID + '.files'); A.wait_for_selector('.folder-nav'); A.wait_for_timeout(400)
+            check(A.locator('tr:has-text("buyuk_video_taslak.pdf") >> text=Upload failed').count() >= 1, 'agency partnership Files still shows the failed upload')
+            shot(A, 'h15y_agency_failed_upload')
             nav(A, '#j.' + [k for k, v in st['projects'].items() if v['name'] == 'Import Test'][0] + '.masterfile'); A.wait_for_selector('#mf-refresh')
             A.click('#mf-refresh'); toast(A, 'Stats updated for 4 profiles', 30000)
             check(True, 'Fetch all runs through every creator in the masterfile')

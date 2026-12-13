@@ -269,7 +269,9 @@ export class Workspace extends DurableObject {
     const A = acc.accounts;
     // Agency-internal working files, their text index and their upload events never reach customers.
     if (col === 'files' && agencyOnlyFile(data)) return undefined;
-    if (col === 'filetext' && agencyOnlyFile((this.getDoc('files/' + (data.fileId || id)) || {}).data)) return undefined;
+    // Failed and unfinished uploads are the agency's to retry; customers see a file once it is stored (PH-071).
+    if (col === 'files' && (data.status === 'failed' || data.status === 'uploading')) return undefined;
+    if (col === 'filetext') { const fd = (this.getDoc('files/' + (data.fileId || id)) || {}).data; if (agencyOnlyFile(fd) || (fd && (fd.status === 'failed' || fd.status === 'uploading'))) return undefined; }
     if (col === 'audit') data = Object.assign({}, data, { events: Object.fromEntries(Object.entries(data.events || {}).filter(([, e]) => !(e && agencyOnlyFile(e.meta)))) });
     if (col === 'partnerships') { if (!A[id]) return undefined; const c = clone(data); if (c.summary && c.summary.data) c.summary.data.budget = ''; return c; }
     if (col === 'influencers') {
@@ -282,7 +284,7 @@ export class Workspace extends DurableObject {
       return c;
     }
     if (col === 'projects' || col === 'files' || col === 'filetext') return A[data.partnershipId] ? data : undefined;
-    if (col === 'audit') { const ev = {}; for (const [k, e] of Object.entries(data.events || {})) if (e && e.pid && A[e.pid] && e.scope !== 'agency') ev[k] = customerEvent(e); return Object.assign({}, data, { events: ev }); }
+    if (col === 'audit') { const ev = {}; for (const [k, e] of Object.entries(data.events || {})) if (e && e.pid && A[e.pid] && e.scope !== 'agency' && e.act !== 'file.upload_failed') ev[k] = customerEvent(e); return Object.assign({}, data, { events: ev }); }
     return undefined;
   }
   canWrite(acc, user, op, path, data, cur) {

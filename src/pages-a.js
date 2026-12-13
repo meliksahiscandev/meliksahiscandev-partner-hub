@@ -81,7 +81,7 @@ function PartnershipView({ id, tab }) {
   if (!p || !isActive(p) || !visibleParts(s, role).some(x => x.id === id)) return html`<${Empty} title=${s.loaded.partnerships ? 'Partnership not found' : 'Loading…'} action=${s.loaded.partnerships ? html`<button className="btn" onClick=${() => go({ view: 'partnerships' })}>Back to partnerships</button>` : null}>${p && !isActive(p) && role.canAgency ? 'It is in the trash. Restore it from Files & storage → Trash.' : ''}<//>`;
   const prs = projectsOf(s, p.id);
   const members = invitesFor(s, 'customer', p.id).filter(i => i.status !== 'revoked');
-  const tabs = [{ key: 'overview', label: 'Overview' }, { key: 'agreements', label: 'Agreements & brands' }, { key: 'projects', label: 'Projects', count: prs.length }, { key: 'files', label: 'Files', count: filesOf(s, p.id).filter(f => !role.asCustomer || !agencyOnlyFile(f)).length }, { key: 'members', label: 'Members', count: members.length }, { key: 'activity', label: 'Activity' }];
+  const tabs = [{ key: 'overview', label: 'Overview' }, { key: 'agreements', label: 'Agreements & brands' }, { key: 'projects', label: 'Projects', count: prs.length }, { key: 'files', label: 'Files', count: filesOf(s, p.id).filter(f => !role.asCustomer || customerSeesFile(f)).length }, { key: 'members', label: 'Members', count: members.length }, { key: 'activity', label: 'Activity' }];
   if (role.canFinance) tabs.push({ key: 'finance', label: 'Finance' });
   const cur = tabs.some(t => t.key === tab) ? tab : 'overview';
   const myRole = role.isCustomer ? role.customerRole(p.id) : null;
