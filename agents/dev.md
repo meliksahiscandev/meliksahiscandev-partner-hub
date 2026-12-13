@@ -39,3 +39,8 @@ Code rules: no new external services or dependencies without an owner decision c
   - To fold a separate branch into the combined branch: `git merge --no-ff` it there, resolve conflicts, run the full test setup, add its PH items to the existing combined card's `why` in one sentence, and close the separate card with "yerine: merge-20261028-eszamanli-duzenleme". Leave the old branch on the remote.
   - Apify (W48 check): no output change for our four actors since 11.11 (25.11 fix is Instagram Search Scraper only). No code change.
   - Cloudflare (W48 check): nothing that changes our code; compatibility date stays `2026-09-01`.
+- **2026-W50**
+  - Evidence W50: PH-069 and PH-010 went onto the combined branch as one commit (`e727565`), the "dalda hâlâ var" on PH-010 was fixed the same day, no new branch or card, 5 tested no-op sprints. Correct; keep doing this.
+  - The next P1 on the combined branch is PH-071 (`readFilter`: failed uploads never reach the brand); add the hosted_e2e check from its acceptance list in the same commit.
+  - Apify (W50 check): no Profile Scraper output change since 09.11; Instagram Scraper accepts bare numeric profile IDs (03.12, the URL form still works) and hashtag results are degraded (02.12) — we use neither. TikTok actors: no changelog found this week ("kontrol edilemedi"). No code change.
+  - Cloudflare (W50 check): Browser Run Quick Actions validation (09.12) does not touch our puppeteer binding; compatibility date stays `2026-09-01`; do not adopt `cf` CLI 1.0 or `cloudflare.config.ts` without an owner card.
