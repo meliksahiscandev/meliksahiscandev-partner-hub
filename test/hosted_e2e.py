@@ -1307,6 +1307,60 @@ def main():
             r = api(A, '/api/db/op', {'op': 'update', 'path': 'influencers/rvb', 'data': {'assignments': {'rb1': {'perf': {'reach': 0}}}}})
             B.wait_for_function('() => [...document.querySelectorAll(".kpi")].some(k => k.querySelector(".l").textContent === "Reach" && k.querySelector(".v").textContent === "0")', timeout=12000)
             check(r['status'] == 200 and B.locator('table.tbl tr:has-text("Çağrı Işık")').first.locator('td').nth(5).inner_text() == '0', 'PH-010: a reported reach of 0 stays 0')
+
+            print('26. The brand cannot forge or bloat the activity log (PH-074)', flush=True)
+            import datetime as _dt
+            bid = api(B, '/api/me')['body']['id']
+            now_ = _dt.datetime.now(_dt.timezone.utc); today = now_.strftime('%Y%m%d'); at_ = now_.strftime('%Y-%m-%dT%H:%M:%S.000Z')
+            ev_ = lambda eid, **kw: dict({'id': eid, 'at': at_, 'by': bid, 'role': 'customer', 'act': 'influencer.approve', 'text': 'Approved creator QA', 'pid': PID}, **kw)
+            forge = {'e1': ev_('e1', act='finance.invoice', text='Invoice GM-2026-099 marked as paid (QA forged)', role='agency:owner')}
+            r = api(B, '/api/db/op', {'op': 'set', 'path': 'audit/qa-forge-1', 'data': {'events': forge}})
+            check(r['status'] == 403, 'PH-074: brand set on audit/qa-forge-1 refused (got %s)' % r['status'])
+            r = api(B, '/api/db/op', {'op': 'set', 'path': 'audit/qa-big-1', 'data': {'pad': 'x' * 900000, 'events': {}}})
+            check(r['status'] in (403, 413), 'PH-074: brand 900 KB junk document refused (got %s)' % r['status'])
+            day = today + '_37'
+            r = api(B, '/api/db/op', {'op': 'set', 'path': 'audit/' + day, 'data': {'date': now_.strftime('%Y-%m-%d'), 'shard': 37, 'createdAt': at_, 'events': {'f1': ev_('f1', act='finance.invoice')}}})
+            check(r['status'] == 403, 'PH-074: finance.* event refused on a valid day shard (got %s)' % r['status'])
+            nopid = ev_('n1'); del nopid['pid']
+            r = api(B, '/api/db/op', {'op': 'set', 'path': 'audit/' + day, 'data': {'date': now_.strftime('%Y-%m-%d'), 'shard': 37, 'createdAt': at_, 'events': {'n1': nopid}}})
+            check(r['status'] == 403, 'PH-074: brand event without pid refused (got %s)' % r['status'])
+            for bad, why in (({'scope': 'agency'}, 'agency scope'), ({'pid': 'not-my-partnership'}, 'foreign partnership'), ({'act': 'project.create'}, 'agency act'), ({'text': 'x' * 3000}, 'oversized text'), ({'pad': 'x'}, 'extra event field'), ({'at': '2026-01-02T10:00:00.000Z'}, 'event dated on another day')):
+                r = api(B, '/api/db/op', {'op': 'set', 'path': 'audit/' + day, 'data': {'date': now_.strftime('%Y-%m-%d'), 'shard': 37, 'createdAt': at_, 'events': {'b1': ev_('b1', **bad)}}})
+                check(r['status'] == 403, 'PH-074: brand event with %s refused (got %s)' % (why, r['status']))
+            r = api(B, '/api/db/op', {'op': 'set', 'path': 'audit/' + day, 'data': {'date': now_.strftime('%Y-%m-%d'), 'shard': 37, 'createdAt': at_, 'note': 'x', 'events': {'k1': ev_('k1')}}})
+            check(r['status'] == 403, 'PH-074: extra document field on set refused (got %s)' % r['status'])
+            r = api(B, '/api/db/op', {'op': 'set', 'path': 'audit/20200101_00', 'data': {'date': '2020-01-01', 'shard': 0, 'createdAt': at_, 'events': {'o1': ev_('o1', at='2020-01-01T10:00:00.000Z')}}})
+            check(r['status'] == 403, 'PH-074: a shard of a long-past day refused (got %s)' % r['status'])
+            r = api(B, '/api/db/op', {'op': 'set', 'path': 'audit/' + day, 'data': {'date': now_.strftime('%Y-%m-%d'), 'shard': 37, 'createdAt': at_, 'events': {'ok74': ev_('ok74', ref='qa74', refName='QA 74', text='Approved creator QA 74')}}})
+            check(r['status'] == 200, 'PH-074: the brand own approval event on the day shard is accepted (got %s)' % r['status'])
+            r = api(B, '/api/db/op', {'op': 'update', 'path': 'audit/' + day, 'data': {'pad': 'x', 'events': {'ok75': ev_('ok75')}}})
+            check(r['status'] == 403, 'PH-074: update with a field besides events refused (got %s)' % r['status'])
+            A.wait_for_timeout(600)
+            aev = [e for d in state(A).get('audit', {}).values() for e in (d.get('events') or {}).values()]
+            mine74 = [e for e in aev if e.get('ref') == 'qa74']
+            check(len(mine74) == 1 and mine74[0].get('by') == bid and mine74[0].get('role') == 'customer', 'PH-074: exactly one line in the agency log, by the brand (%s)' % len(mine74))
+            check(not any('QA forged' in str(e.get('text')) or (e.get('by') == bid and str(e.get('act', '')).startswith('finance.')) for e in aev), 'PH-074: no forged finance line in the agency log')
+            st_a = state(A).get('audit', {})
+            check('qa-forge-1' not in st_a and 'qa-big-1' not in st_a, 'PH-074: no stray audit documents were created')
+            # The real app paths still log: the brand's approvals and comments from earlier steps reached the agency log.
+            acts_b = {e.get('act') for e in aev if e.get('by') == bid}
+            check({'influencer.approve', 'preview.approve'} <= acts_b, 'PH-074: brand approvals made in the app are still logged (%s)' % sorted(acts_b))
+            nopid_ = sorted({e.get('act') for e in aev if e.get('by') == bid and not e.get('pid')})
+            check(set(nopid_) <= {'auth.login', 'auth.password'}, 'PH-074: every brand event names a partnership, except the server sign-in lines (%s)' % nopid_)
+            # A brand dashboard export is logged against its partnership.
+            nav(B, '#dashboards'); B.wait_for_selector('#dash-creators tbody tr', timeout=12000)
+            with B.expect_download():
+                btn(B, 'Export CSV').click()
+            B.wait_for_timeout(1500)
+            ex = [e for d in state(A).get('audit', {}).values() for e in (d.get('events') or {}).values() if e.get('act') == 'dashboard.export' and e.get('by') == bid]
+            check(len(ex) >= 1 and all(e.get('pid') == PID for e in ex), 'PH-074: the brand dashboard export is logged with its partnership (%s)' % [e.get('pid') for e in ex])
+            check(B.evaluate('() => JSON.parse(localStorage.getItem("gm-audit-outbox") || "[]").length') == 0, 'PH-074: the brand outbox is empty (nothing stuck)')
+            # Readers and the agency view are unchanged; the agency owner can still write any shard.
+            r = api(A, '/api/db/op', {'op': 'update', 'path': 'audit/' + day, 'data': {'events': {'own74': {'id': 'own74', 'at': at_, 'by': None, 'act': 'settings.update', 'scope': 'agency', 'text': 'Owner check'}}}})
+            check(r['status'] == 200, 'PH-074: the agency owner still writes the log (got %s)' % r['status'])
+            check(not any(e.get('id') == 'own74' for d in state(B).get('audit', {}).values() for e in (d.get('events') or {}).values()), 'PH-074: agency-only lines still stay hidden from the brand')
+            nav(A, '#activity'); A.wait_for_selector('#act-q', timeout=12000); A.fill('#act-q', 'QA 74'); A.wait_for_timeout(400)
+            shot(A, 'h26_activity_after_forgery')
         except Exception as e:
             print('ERROR', type(e).__name__, e, flush=True)
             if not isinstance(e, Fail):

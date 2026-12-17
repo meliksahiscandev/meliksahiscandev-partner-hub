@@ -115,7 +115,7 @@ function DashboardsPage({ id }) {
     lines.push(''); lines.push(['Project', 'Partnership', 'Approved creators', 'Delivered', 'Target', 'Views', 'Reach', 'Engagements', 'ER %'].map(q).join(','));
     d.perProject.forEach(x => lines.push([x.pr.name, x.p ? x.p.name : '', x.approved, x.metrics.delivered, x.metrics.totalQty, x.views, x.reach, x.eng, x.er === null ? '' : x.er.toFixed(2)].map(q).join(',')));
     const ok = await act(() => CAP.downloads.save({ filename: slug(sc.label) + '_dashboard_' + fileStamp() + '.csv', data: '﻿' + lines.join('\n') }));
-    if (ok) logEvent('dashboard.export', { scope: role.isCustomer ? undefined : 'agency', pid: sc.kind !== 'all' ? sc.prs[0] && sc.prs[0].partnershipId : undefined, text: 'Exported the ' + sc.label + ' dashboard' });
+    if (ok) logExport(role, role.isCustomer ? sc.prs.map(x => x.partnershipId) : [sc.kind !== 'all' && sc.prs[0] ? sc.prs[0].partnershipId : undefined], 'Exported the ' + sc.label + ' dashboard');
   };
   const live = d.pieces.length, cov = d.withData.length;
   const delivered = d.perProject.reduce((a, x) => a + x.metrics.delivered, 0), target = d.perProject.reduce((a, x) => a + x.metrics.totalQty, 0);
@@ -168,6 +168,12 @@ function DashboardsPage({ id }) {
 }
 
 /* ---------- one influencer: every campaign they took part in, per campaign and consolidated ---------- */
+// A customer's export is logged once per partnership it covers: the server only takes customer events tied to one of
+// their partnerships (PH-074). The agency logs a single agency-only line.
+function logExport(role, pids, text) {
+  if (!role.isCustomer) { logEvent('dashboard.export', { scope: 'agency', pid: pids[0], text }); return; }
+  [...new Set(pids.filter(Boolean))].forEach(pid => logEvent('dashboard.export', { pid, text }));
+}
 function creatorScope(s, role, infId) {
   const parts = visibleParts(s, role); const pids = new Set(parts.map(p => p.id));
   const all = s.projects.filter(pr => isActive(pr) && pids.has(pr.partnershipId)).sort(byCreated);
@@ -211,7 +217,7 @@ function CreatorDashboard({ infId }) {
     const lines = [['Campaign', 'Partnership', 'Deliverable', 'Status', 'Posted', 'Post link', 'Views', 'Reach', 'Impressions', 'Likes', 'Comments', 'Shares', 'Saves', 'ER %'].map(q).join(',')];
     d.pieces.forEach(x => lines.push([x.pr.name, x.p ? x.p.name : '', dLabel(x.a.platform, x.a.type), x.isLive ? 'Live' : reviewState(x.a).label, x.date ? String(x.date).slice(0, 10) : '', x.isLive ? (x.a.publish.url || '') : '', x.m.views, x.m.reach, x.m.impressions, x.m.likes, x.m.comments, x.m.shares, x.m.saves, x.m.er === null ? '' : x.m.er.toFixed(2)].map(q).join(',')));
     const ok = await act(() => CAP.downloads.save({ filename: slug(c.name) + '_influencer_' + fileStamp() + '.csv', data: '﻿' + lines.join('\n') }));
-    if (ok) logEvent('dashboard.export', { scope: role.isCustomer ? undefined : 'agency', text: 'Exported the influencer dashboard of ' + c.name });
+    if (ok) logExport(role, role.isCustomer ? d.camps.map(x => x.pr.partnershipId) : [undefined], 'Exported the influencer dashboard of ' + c.name);
   };
   const handles = html`<span className="row" style=${{ gap: '10px' }}>${Object.entries(c.plats).map(([k, p]) => html`<span key=${k} className="row nw" style=${{ gap: '4px' }}><${Plat} p=${k}/><span className="mono small">@${p.handle}</span><span className="t3 small">${fmtK(p.followers)}${p.er !== null ? ' · ER ' + fmtPct(p.er) : ''}</span></span>`)}${TIERS[c.tier] ? html`<span className="tag">${TIERS[c.tier].label}</span>` : null}</span>`;
   return html`<${Fragment}>

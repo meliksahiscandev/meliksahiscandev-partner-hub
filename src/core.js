@@ -554,7 +554,9 @@ async function flushOutbox() {
   try {
     while (outbox.length) {
       const ev = outbox[0];
-      await enqueue('audit-writer', () => writeAudit(ev));
+      // An event the server refuses for good (role or shape, PH-074) is dropped so it cannot hold up the ones behind it.
+      try { await enqueue('audit-writer', () => writeAudit(ev)); }
+      catch (e) { if (!e || (e.status !== 403 && e.status !== 413)) throw e; console.warn('audit event refused by the server; dropped', ev.act, e.message); }
       outbox.shift(); saveOutbox();
     }
   } catch (e) { console.warn('audit flush failed; will retry', e); setTimeout(flushOutbox, 8000); }

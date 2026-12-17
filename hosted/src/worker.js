@@ -115,6 +115,33 @@ async function hashPassword(pw, saltB64) {
 }
 function safeEqual(a, b) { if (a.length !== b.length) return false; let r = 0; for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i); return r === 0; }
 function cookieOf(req, name) { const c = req.headers.get('cookie') || ''; for (const part of c.split(/;\s*/)) { const i = part.indexOf('='); if (i > 0 && part.slice(0, i) === name) return decodeURIComponent(part.slice(i + 1)); } return null; }
+// Audit log writes by everyone but the agency owner and admins (PH-074): only day-shard documents
+// (audit/<yyyymmdd>_<NN>, a day from the last 30 up to tomorrow), only the shard fields, a few small events per write,
+// each dated on that day. Customer events must name one of their own partnerships and be one of the things a
+// customer does in the app (approvals, comments, final approval, downloads, exports, managing their own members).
+const AUDIT_DOC_RE = /^(\d{4})(\d{2})(\d{2})_(\d{2})$/;
+const AUDIT_EVENT_KEYS = ['id', 'at', 'by', 'role', 'act', 'text', 'pid', 'prid', 'ref', 'refName', 'scope', 'meta'];
+const AUDIT_EVENT_MAX = 2048;
+const CUSTOMER_ACTS = new Set(['influencer.approve', 'influencer.comment', 'influencer.request_change', 'influencer.resolve',
+  'preview.approve', 'preview.comment', 'preview.request_change', 'preview.resolve', 'masterfile.final_approve',
+  'file.download', 'dashboard.export', 'member.invite', 'member.invite_sent', 'member.code', 'member.role', 'member.revoke',
+  'member.reinstate', 'member.join']);
+function auditWriteOk(acc, op, id, data) {
+  const m = AUDIT_DOC_RE.exec(String(id || '')); if (!m) return false;
+  const day = m[1] + '-' + m[2] + '-' + m[3]; const t = Date.parse(day + 'T00:00:00Z');
+  if (!(t >= Date.now() - 31 * 86400000 && t <= Date.now() + 86400000)) return false;
+  if (op === 'set') { if (!onlyKeys(data, ['date', 'shard', 'createdAt', 'events']) || data.date !== day || data.shard !== +m[4]) return false; }
+  else if (!onlyKeys(data, ['events'])) return false;
+  const evs = data.events; if (!evs || typeof evs !== 'object' || Array.isArray(evs)) return false;
+  const list = Object.values(evs); if (!list.length || list.length > 20) return false;
+  for (const e of list) {
+    if (!e || typeof e !== 'object' || Array.isArray(e) || !onlyKeys(e, AUDIT_EVENT_KEYS)) return false;
+    if (typeof e.act !== 'string' || typeof e.at !== 'string' || e.at.slice(0, 10) !== day) return false;
+    if (JSON.stringify(e).length > AUDIT_EVENT_MAX) return false;
+    if (acc.type === 'customer' && (typeof e.pid !== 'string' || !acc.accounts[e.pid] || e.scope === 'agency' || !CUSTOMER_ACTS.has(e.act) || e.act.startsWith('finance.'))) return false;
+  }
+  return true;
+}
 const decidedOk = (d, uid) => onlyKeys(d, ['by', 'role', 'at']) && d.by === uid;
 // Customers may add their own comments and mark existing ones resolved, never rewrite someone else's text.
 function commentsOk(next, cur, uid) {
@@ -295,6 +322,7 @@ export class Workspace extends DurableObject {
       if (op === 'delete') return false;
       if (!acc.type) return false;
       if (op === 'set' && cur) return admin;
+      if (!admin && !auditWriteOk(acc, op, id, data)) return false;
       for (const [k, e] of Object.entries((data && data.events) || {})) {
         if (!e || typeof e !== 'object') return false;
         if (cur && cur.data.events && cur.data.events[k] && !admin) return false;
