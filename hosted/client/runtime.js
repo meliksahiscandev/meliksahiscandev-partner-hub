@@ -252,7 +252,7 @@
     password: (current, next) => api('/api/password', { body: { current, next } }),
     redeem: code => api('/api/invites/redeem', { body: { code } }),
     accept: id => api('/api/invites/accept', { body: { id } }),
-    email: (to, subject, body) => api('/api/email', { body: { to, subject, body } }),
+    email: (invite, code) => api('/api/email', { body: { invite, code } }),
     social: {
       profile: (platform, handle) => api('/api/social/profile', { body: { platform, handle } }),
       profiles: (platform, handles) => api('/api/social/profiles', { body: { platform, handles } }),

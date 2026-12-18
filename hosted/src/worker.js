@@ -402,6 +402,7 @@ export class Workspace extends DurableObject {
       if (p === '/api/social/profile' && m === 'POST') return await this.socialProfile(req, user);
       if (p === '/api/social/profiles' && m === 'POST') return await this.socialProfiles(req, user);
       if (p === '/api/test/fault' && m === 'POST' && this.env.STUB_PROVIDERS === '1' && user.is_owner) { const b = await req.json().catch(() => ({})); this.faults = this.faults || {}; this.faults[String(b.provider)] = (Array.isArray(b.queue) ? b.queue : []).slice(0, 20); return json({ ok: true }); }
+      if (p === '/api/test/last-email' && m === 'GET' && this.env.STUB_PROVIDERS === '1' && user.is_owner) return json(this.lastEmail || null);
       if (p === '/api/social/post' && m === 'POST') return await this.socialPost(req, user);
       if (p === '/api/social/capture' && m === 'POST') return await this.capture(req, user);
       if (p === '/api/email' && m === 'POST') { const r = await this.email(req, user); this.broadcast(); return r; }
@@ -846,27 +847,50 @@ export class Workspace extends DurableObject {
   }
 
   /* ---------- email (Resend) ---------- */
+  // Only invitation emails are sent. The client names the invitation and proves it holds the code; subject and body
+  // come from the fixed template below, so nothing the caller writes reaches the recipient (PH-075).
   async email(req, user) {
     const acc = this.access(user);
     const b = await req.json().catch(() => ({}));
-    const to = (Array.isArray(b.to) ? b.to : []).map(normEmail).filter(Boolean);
-    if (!to.length || !b.subject || !b.body) return fail('bad_request', 'Recipient, subject and body are required.');
-    const invites = this.q("SELECT data FROM docs WHERE col='invites' AND deleted=0").map(r => JSON.parse(r.data));
-    for (const t of to) {
-      const inv = invites.find(i => i.email === t);
-      if (!inv) return fail('bad_request', 'Emails can only be sent to invited addresses.', 403);
-      const admin = this.agencyAdmin(acc);
-      const custAdmin = acc.type === 'customer' && inv.accountType === 'customer' && acc.accounts[inv.accountId] === 'admin';
-      if (!admin && !custAdmin) return fail('not_granted', 'Only admins can send invitations.', 403);
-    }
+    const id = String(b.invite || ''), code = normCode(b.code);
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(id) || code.length !== 10) return fail('bad_request', 'Choose an invitation to email.');
+    const cur = this.getDoc('invites/' + id); const inv = cur && cur.data;
+    if (!inv) return fail('not_found', 'This invitation no longer exists.', 404);
+    const admin = this.agencyAdmin(acc);
+    const custAdmin = acc.type === 'customer' && inv.accountType === 'customer' && acc.accounts[inv.accountId] === 'admin';
+    if (!admin && !custAdmin) return fail('not_granted', 'Only admins can send invitations.', 403);
+    if (inv.status !== 'pending' || !inv.codeHash || !normEmail(inv.email)) return fail('invalid_argument', 'Only open invitations can be emailed.', 400);
+    if ((await sha256(id + ':' + code)) !== inv.codeHash) return fail('invalid_code', 'This code does not belong to the invitation. Copy the invitation and send it yourself.', 400);
+    if (!this.throttle('email-inv:' + id, 3, 60 * 60000)) return fail('rate_limited', 'This invitation was emailed 3 times in the last hour. Try again later.', 429);
+    if (!this.throttle('email-user:' + user.id, 20, 60 * 60000)) return fail('rate_limited', 'Email limit reached for this hour.', 429);
     const STUB = this.env.STUB_PROVIDERS === '1';
     if (!STUB && !this.env.RESEND_API_KEY) return fail('not_configured', 'Add the RESEND_API_KEY secret to send email. Until then, copy the invitation and send it yourself.', 501);
+    const mail = this.invitationMail(id, inv, code, new URL(req.url).origin);
     const r = await this.upstream('email', 'https://api.resend.com/emails',
-      { method: 'POST', headers: { authorization: 'Bearer ' + this.env.RESEND_API_KEY, 'content-type': 'application/json' }, body: JSON.stringify({ from: this.env.MAIL_FROM || 'Partner Hub <onboarding@resend.dev>', to, subject: String(b.subject).slice(0, 200), text: String(b.body).slice(0, 10000) }) },
+      { method: 'POST', headers: { authorization: 'Bearer ' + this.env.RESEND_API_KEY, 'content-type': 'application/json' }, body: JSON.stringify({ from: this.env.MAIL_FROM || 'Partner Hub <onboarding@resend.dev>', to: [mail.to], subject: mail.subject, text: mail.text }) },
       { tries: 3, timeout: 15000, retryTimeout: true, base: 1200, stub: () => ({ id: 'stub' }) });
     if (!r.ok) { const msg = r.timeout ? 'The email service did not answer in time.' : upstreamMsg(r, 'Email service error'); this.noteError('email', msg); return fail('tool_error', msg, 502); }
-    if (STUB) { this.lastEmail = { to, subject: b.subject, body: b.body }; return json({ ok: true, id: 'stub', stub: true }); }
+    if (STUB) { this.lastEmail = { to: [mail.to], subject: mail.subject, body: mail.text }; return json({ ok: true, id: 'stub', stub: true }); }
     return json({ ok: true, id: (r.body || {}).id });
+  }
+  // Mirrors invitationText()/invitationSubject() in src/core.js (hosted branch). Names are plain text, one line, capped.
+  invitationMail(id, inv, code, origin) {
+    const clean = v => String(v || '').replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 120);
+    const ws = this.getDoc('settings/workspace');
+    const agency = clean(ws && ws.data.agencyName) || 'Games Medya';
+    const cust = inv.accountType === 'customer';
+    const pd = cust ? this.getDoc('partnerships/' + inv.accountId) : null;
+    const pname = cust ? (clean(pd && pd.data.name) || 'Customer account') : '';
+    const role = inv.role === 'owner' || inv.role === 'admin' ? inv.role : 'member';
+    const access = inv.role === 'viewer' || (inv.role === 'member' && inv.access === 'view') ? 'view' : 'edit';
+    const roleName = role === 'owner' ? 'Owner' : role === 'admin' ? 'Admin' : 'Member (' + access + ')';
+    const to = normEmail(inv.email);
+    const shown = code.slice(0, 5) + '-' + code.slice(5);
+    const text = 'You are invited to ' + agency + ' Partner Hub as ' + roleName + (cust ? ' for ' + pname : '') + '.\n\n'
+      + 'Create your account: ' + origin + '/login?code=' + encodeURIComponent(shown) + '&email=' + encodeURIComponent(to) + '\n\n'
+      + 'Or open ' + origin + '/login, choose "Create account" and enter:\n  Email: ' + to + '\n  Invitation code: ' + shown + '\n\n'
+      + 'Already have a Partner Hub account? Sign in and enter the code on the welcome screen.\nThe code works once and only for this invitation.';
+    return { to, subject: 'Your invitation to ' + agency + ' Partner Hub' + (cust ? ' (' + pname + ')' : ''), text };
   }
 }
 

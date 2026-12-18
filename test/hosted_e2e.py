@@ -396,6 +396,28 @@ def main():
             A.locator('.modal button:has-text("Send email")').click(); A.wait_for_selector('.modal .badge:has-text("Emailed")')
             check(any(v.get('emailedAt') for v in state(A)['invites'].values() if v['email'] == 'ayse@unilever.test'), 'invitation emailed and recorded')
             btn(A, 'Done').click()
+            le = api(A, '/api/test/last-email')['body'] or {}
+            check(le.get('to') == ['ayse@unilever.test'] and le.get('body') == inv_text and le.get('subject', '').startswith('Your invitation to'), 'PH-075: the server built the same invitation text the agency saw')
+            # PH-075: the brand admin cannot put its own subject, text or link into an email sent by the server.
+            r = api(B, '/api/email', {'to': ['ayse@unilever.test'], 'subject': 'QA75 verify your account', 'body': 'QA75 click https://evil.test/x'})
+            check(r['status'] == 400, 'PH-075: the old free-text request shape is refused (got %s)' % r['status'])
+            r = api(B, '/api/db/op', {'op': 'set', 'path': 'invites/qa75inv', 'data': {'email': 'kimse@ornek-dis.test', 'accountType': 'customer', 'accountId': PID, 'role': 'member', 'access': 'view', 'status': 'pending', 'codeHash': hashlib.sha256(b'qa75inv:QAQAQ75757').hexdigest(), 'createdAt': '2026-12-18T10:00:00.000Z'}})
+            check(r['status'] == 200, 'PH-075: the brand admin opened an invitation for an outside address (got %s)' % r['status'])
+            r = api(B, '/api/email', {'invite': 'qa75inv', 'code': 'QAQAQ-75757', 'subject': 'QA75 verify your account', 'body': 'QA75 click https://evil.test/x', 'text': 'QA75', 'html': '<a href="https://evil.test">QA75</a>'})
+            le = api(A, '/api/test/last-email')['body'] or {}
+            check(r['status'] == 200 and le.get('to') == ['kimse@ornek-dis.test'], 'PH-075: the brand admin can email its own invitation (got %s)' % r['status'])
+            check('QA75' not in json.dumps(le) and 'evil.test' not in json.dumps(le) and le.get('subject') == 'Your invitation to Games Medya Partner Hub (' + state(A)['partnerships'][PID]['name'] + ')', 'PH-075: subject and text come from the server template only')
+            check(BASE + '/login?code=QAQAQ-75757' in le.get('body', ''), 'PH-075: the only link is the app sign-up link')
+            r = api(B, '/api/email', {'invite': 'qa75inv', 'code': 'ZZZZZ-ZZZZZ'})
+            check(r['status'] == 400, 'PH-075: a wrong code is refused (got %s)' % r['status'])
+            codes = [api(B, '/api/email', {'invite': 'qa75inv', 'code': 'QAQAQ-75757'})['status'] for _ in range(3)]
+            check(codes == [200, 200, 429], 'PH-075: at most 3 emails per invitation per hour (%s)' % codes)
+            r = api(B, '/api/email', {'invite': 'seed-missing', 'code': 'QAQAQ-75757'})
+            check(r['status'] == 404, 'PH-075: an unknown invitation is refused (got %s)' % r['status'])
+            r = api(B, '/api/db/op', {'op': 'update', 'path': 'invites/qa75inv', 'data': {'status': 'revoked', 'revokedAt': '2026-12-18T10:05:00.000Z'}})
+            check(r['status'] == 200, 'PH-075: test invitation revoked (got %s)' % r['status'])
+            r = api(A, '/api/email', {'invite': 'qa75inv', 'code': 'QAQAQ-75757'})
+            check(r['status'] == 400, 'PH-075: a revoked invitation cannot be emailed (got %s)' % r['status'])
             C_ctx, C = new_ctx('invitee')
             C.goto(BASE + '/login?code=' + code + '&email=ayse%40unilever.test')
             check(C.input_value('#up-code') == code and C.input_value('#up-email') == 'ayse@unilever.test', 'sign-up form pre-filled from the invitation link')

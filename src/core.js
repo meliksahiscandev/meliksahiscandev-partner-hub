@@ -900,7 +900,7 @@ const EMAIL_VIA = HOSTED ? '' : ' via Gmail';
 async function sendInviteEmail(inv, code) {
   if (HOSTED) {
     if (!CAP.hosted || !store.features.email) throw { friendly: 'Email sending is not set up yet. Copy the invitation and send it yourself.' };
-    await CAP.hosted.email([inv.email], invitationSubject(inv), invitationText(inv, code));
+    await CAP.hosted.email(inv.id, code); // subject and text are built on the server from the same template
   } else {
     if (!CAP.mcp) throw { friendly: 'Email sending is not available in this view. Copy the invitation and send it yourself.' };
     try { await CAP.mcp.callTool('Gmail', 'send_message', { to: [inv.email], subject: invitationSubject(inv), body: invitationText(inv, code) }); }

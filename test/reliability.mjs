@@ -79,12 +79,12 @@ async function main() {
 
   console.log('3. Email and screenshots');
   const invId = 'reltest' + Date.now().toString(36);
-  await api('/api/db/op', { op: 'set', path: 'invites/' + invId, data: { email: 'probe@reliability.test', accountType: 'agency', accountId: 'agency', role: 'member', access: 'view', status: 'pending', codeHash: 'x', createdAt: new Date().toISOString() } });
+  await api('/api/db/op', { op: 'set', path: 'invites/' + invId, data: { email: 'probe@reliability.test', accountType: 'agency', accountId: 'agency', role: 'member', access: 'view', status: 'pending', codeHash: createHash('sha256').update(invId + ':PROBE12345').digest('hex'), createdAt: new Date().toISOString() } });
   await fault('email', ['network', 'timeout']);
-  r = await api('/api/email', { to: ['probe@reliability.test'], subject: 'Reliability test', body: 'Hello' });
+  r = await api('/api/email', { invite: invId, code: 'PROBE-12345' });
   check(r.status === 200, 'email: dropped connection and timeout retried, third attempt sent');
   await fault('email', [403]);
-  r = await api('/api/email', { to: ['probe@reliability.test'], subject: 'Reliability test', body: 'Hello' });
+  r = await api('/api/email', { invite: invId, code: 'PROBE-12345' });
   check(r.status === 502 && /403/.test(r.body.message), 'email: 403 (e.g. unverified domain) returned at once');
   await fault('screenshot', [429]);
   r = await api('/api/social/capture', { url: 'https://www.instagram.com/p/ABC123/' }, { binary: true });
