@@ -327,6 +327,11 @@ function getRole(s) {
   return r;
 }
 function actorTag(role) { return role.isCustomer ? 'customer' : role.preview ? 'agency-for-customer' : 'agency:' + (role.agencyRole || 'member'); }
+// A comment's label follows its author's accepted invitations when they are visible, not only the stored tag (PH-076).
+function commentRole(c) {
+  const inv = store.invites.filter(i => i.acceptedBy === c.by && i.status === 'accepted');
+  return inv.length && inv.every(i => i.accountType === 'customer') ? 'customer' : c.role;
+}
 function roleText(tag) {
   if (!tag) return '';
   if (tag === 'customer') return 'Customer';

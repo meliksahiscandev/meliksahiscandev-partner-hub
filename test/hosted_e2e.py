@@ -1212,6 +1212,30 @@ def main():
             check(r['status'] == 200, 'PH-053: during review the brand still requests changes (got %s)' % r['status'])
             r = api(B, '/api/db/op', {'op': 'update', 'path': 'influencers/kf3', 'data': {'comments': {'late3': {'resolved': True, 'resolvedBy': bid, 'resolvedAt': '2026-11-29T10:01:00.000Z'}}}})
             check(r['status'] == 200, 'PH-053: resolving an existing comment still allowed (got %s)' % r['status'])
+            # PH-076: the server sets who, as what and when on everything the brand writes; the label follows the author.
+            today = time.strftime('%Y-%m-%d', time.gmtime())
+            old = '2025-01-01T12:00:00.000Z'
+            r = api(B, '/api/db/op', {'op': 'update', 'path': 'influencers/kf3', 'data': {'state': 'commented', 'decided': {'by': bid, 'role': 'agency', 'at': old}, 'comments': {'forged76': {'text': 'QA76 forged role', 'kind': 'note', 'resolved': True, 'round': 1, 'by': bid, 'role': 'agency', 'at': old}}}})
+            check(r['status'] == 200, 'PH-076: brand comment with a forged role and date is accepted and corrected (got %s)' % r['status'])
+            kf3 = state(A)['influencers']['kf3']; fc = (kf3.get('comments') or {}).get('forged76') or {}
+            check(fc.get('by') == bid and fc.get('role') == 'customer' and str(fc.get('at', '')).startswith(today), 'PH-076: stored comment is the brand, customer, server time (%s, %s)' % (fc.get('role'), fc.get('at')))
+            dc = kf3.get('decided') or {}
+            check(dc.get('by') == bid and dc.get('role') == 'customer' and str(dc.get('at', '')).startswith(today), 'PH-076: stored decision is the brand, customer, server time (%s)' % dc)
+            lc = (kf3.get('comments') or {}).get('late3') or {}
+            check(lc.get('role') == 'customer' and str(lc.get('at', '')).startswith(today) and str(lc.get('resolvedAt', '')).startswith(today), 'PH-076: earlier brand comment and its resolution also carry server time (%s, %s)' % (lc.get('at'), lc.get('resolvedAt')))
+            r = api(B, '/api/db/op', {'op': 'update', 'path': 'influencers/kf3', 'data': {'comments': {'forged76b': {'text': 'QA76 someone else', 'kind': 'note', 'resolved': True, 'by': 'someoneelse', 'role': 'agency', 'at': old}}}})
+            check(r['status'] == 403, 'PH-076: a comment in another person\'s name is still refused (got %s)' % r['status'])
+            # A comment stored before this fix (written here by the owner) shows its author's real account type.
+            r = api(A, '/api/db/op', {'op': 'update', 'path': 'influencers/kf3', 'data': {'comments': {'legacy76': {'text': 'QA76 legacy label', 'kind': 'note', 'resolved': True, 'round': 1, 'by': bid, 'role': 'agency', 'at': '2026-11-29T09:00:00.000Z'}}}})
+            check(r['status'] == 200, 'PH-076: legacy-shaped comment prepared')
+            for P_, who in ((A, 'agency'), (B, 'brand')):
+                nav(P_, '#j.kfull.masterfile'); P_.wait_for_selector('#inf-row-kf3', timeout=12000)
+                P_.locator('#inf-row-kf3 button:has-text("comment")').first.click(); P_.wait_for_selector('.cmt:has-text("QA76 forged role")', timeout=12000)
+                fl = P_.locator('.cmt:has-text("QA76 forged role") .c-meta').inner_text(); ll = P_.locator('.cmt:has-text("QA76 legacy label") .c-meta').inner_text()
+                check('Customer' in fl and 'Agency' not in fl and '2025' not in fl and '1 Jan' not in fl, 'PH-076: %s sees the forged comment as Customer with today\'s date (%r)' % (who, fl))
+                check('Customer' in ll and 'Agency' not in ll, 'PH-076: %s sees the legacy comment labelled by its author: Customer (%r)' % (who, ll))
+                check('QA76 forged role' in P_.locator('.thread .cmt').last.inner_text(), 'PH-076: %s sees the forged comment last, not at the top' % who)
+                shot(P_, 'h23_%s_comment_label' % who)
 
             print('24. Typed-in ER on the Performance window is the ER everyone sees (PH-063)', flush=True)
             sp = state(A)['projects'][PRID]
@@ -1281,6 +1305,8 @@ def main():
             check(r['status'] == 403, 'PH-069: the server still refuses a brand reopening its approval (%s)' % r['status'])
             r = api(B, '/api/db/op', {'op': 'update', 'path': 'influencers/rva', 'data': {'assignments': {'ra1': {'review': {'reopened': {'by': bid, 'role': 'customer', 'at': at}}}}}})
             check(r['status'] == 403, 'PH-069: the brand cannot write the reopen mark either (%s)' % r['status'])
+            dv = (piece().get('review') or {}).get('decided') or {}
+            check(dv.get('role') == 'customer' and dv.get('by') == bid and not str(dv.get('at', '')).startswith('2025'), 'PH-076: the brand approval of the preview is recorded as customer (%s)' % dv)
             # An agency View member sees no Reopen button; Edit brings it.
             nav(A, '#team'); A.wait_for_selector('text=Agency team')
             A.select_option('select[aria-label="Role for mira@gamesmedya.test"]', 'member'); toast(A, 'Role updated')
@@ -1306,6 +1332,9 @@ def main():
             rv = piece()['review']; mine_ = api(A, '/api/me')['body']['id']
             check(rv['status'] == 'submitted' and rv['reopened'].get('by') == mine_ and rv['reopened'].get('at'), 'PH-069: the piece waits for the brand again, with who and when')
             check(rv['current'] == 'v1' and rv['versions'] == rv0['versions'] and rv['comments'] == rv0['comments'], 'PH-069: preview versions and comments are unchanged')
+            r = api(B, '/api/db/op', {'op': 'update', 'path': 'influencers/rva', 'data': {'assignments': {'ra1': {'review': {'comments': {'pv76': {'text': 'QA76 preview note', 'kind': 'note', 'resolved': True, 'version': 'v1', 'by': bid, 'role': 'agency', 'at': '2025-01-01T12:00:00.000Z'}}}}}}})
+            pc = ((piece().get('review') or {}).get('comments') or {}).get('pv76') or {}
+            check(r['status'] == 200 and pc.get('role') == 'customer' and str(pc.get('at', '')).startswith(time.strftime('%Y-%m-%d', time.gmtime())), 'PH-076: content preview comment from the brand stored as customer with server time (%s, %s, %s)' % (r['status'], pc.get('role'), pc.get('at')))
             D.wait_for_timeout(1200)
             D.fill('#pub-url', 'https://www.instagram.com/reel/RVW001/'); D.click('#pub-save'); toast(D, 'reopened for review')
             check(not piece().get('publish'), 'PH-069: a posting window opened before the reopening does not post the piece')

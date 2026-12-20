@@ -77,7 +77,7 @@ function Comments({ comments, canResolve, onResolve }) {
   usePeople(list.map(c => c.by).concat(list.map(c => c.resolvedBy)));
   if (!list.length) return null;
   return html`<div className="thread">${list.map(c => html`<div key=${c.id} className=${'cmt ' + (c.kind || '') + (c.resolved ? ' resolved' : '')}>
-    <div className="c-meta"><span className="who">${personName(c.by)}</span><${Badge} cls=${c.role === 'customer' ? 'warn' : 'primary'} nodot=${true}>${roleText(c.role)}<//><span>${fmtWhen(c.at)}</span>${c.round ? html`<span className="mono">R${c.round}</span>` : null}
+    <div className="c-meta"><span className="who">${personName(c.by)}</span><${Badge} cls=${commentRole(c) === 'customer' ? 'warn' : 'primary'} nodot=${true}>${roleText(commentRole(c))}<//><span>${fmtWhen(c.at)}</span>${c.round ? html`<span className="mono">R${c.round}</span>` : null}
       ${c.kind === 'change' ? (c.resolved ? html`<${Badge} cls="ok">Resolved${c.resolvedBy ? ' by ' + personName(c.resolvedBy) : ''}<//>` : html`<${Badge} cls="crit">Open<//>`) : null}
       ${c.kind === 'change' && !c.resolved && canResolve ? html`<button className="btn btn-sm" onClick=${() => onResolve(c.id)}><${Icon} n="check" s=${13}/>Mark resolved</button>` : null}</div>
     <div className="c-text">${c.text}</div></div>`)}</div>`;

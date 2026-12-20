@@ -153,6 +153,19 @@ function commentsOk(next, cur, uid) {
   }
   return true;
 }
+// Customers never choose who, as what or when: new comments, resolutions and decisions carry the caller, 'customer'
+// and the server's time, whatever the request says (PH-076). Runs after canWrite, on the request body only.
+function stampCustomerWrite(data, cur, uid) {
+  const at = nowIso(); const who = { by: uid, role: 'customer', at };
+  const comments = (next, old) => { for (const [id, c] of Object.entries(next || {})) { if (old && old[id]) { if (c.resolved === true) { c.resolvedBy = uid; c.resolvedAt = at; } } else Object.assign(c, who); } };
+  if (data.decided) data.decided = Object.assign({}, who);
+  comments(data.comments, cur.comments);
+  for (const [aid, a] of Object.entries(data.assignments || {})) {
+    const rv = a && a.review; if (!rv) continue; const crv = (((cur.assignments || {})[aid] || {}).review) || {};
+    if (rv.decided) rv.decided = Object.assign({}, who);
+    comments(rv.comments, crv.comments);
+  }
+}
 const num = (...vals) => { for (const v of vals) { if (v === null || v === undefined || v === '') continue; const n = Number(v); if (isFinite(n)) return n; } return null; };
 
 /* ---------------- the workspace ---------------- */
@@ -634,6 +647,7 @@ export class Workspace extends DurableObject {
     if (b.op === 'delete') { if (cur) this.delDoc(b.path); return json({ ok: true }); }
     const isAudit = b.path.startsWith('audit/');
     if (isAudit && !(acc.type === 'agency' && ['owner', 'admin'].includes(acc.role))) for (const e of Object.values(b.data.events || {})) { e.by = user.id; if (acc.type === 'customer') e.role = 'customer'; }
+    if (acc.type === 'customer' && b.path.startsWith('influencers/') && cur) stampCustomerWrite(b.data, cur.data, user.id);
     const next = b.op === 'set' ? b.data : deepMerge(cur.data, b.data);
     if (b.path.startsWith('influencers/')) { const e = postLinkError(b.data, next); if (e) return fail('invalid_argument', e, 409); }
     const size = JSON.stringify(next).length; if (size > (isAudit ? 1000 : 256) * 1024) return fail('invalid_argument', 'Document over the size limit.', 413);
