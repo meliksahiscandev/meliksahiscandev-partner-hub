@@ -410,10 +410,12 @@ def main():
             check(BASE + '/login?code=QAQAQ-75757' in le.get('body', ''), 'PH-075: the only link is the app sign-up link')
             r = api(B, '/api/email', {'invite': 'qa75inv', 'code': 'ZZZZZ-ZZZZZ'})
             check(r['status'] == 400, 'PH-075: a wrong code is refused (got %s)' % r['status'])
-            codes = [api(B, '/api/email', {'invite': 'qa75inv', 'code': 'QAQAQ-75757'})['status'] for _ in range(3)]
+            def api_status(page, path, body):  # outside the page: the expected 429/404 must not count as console errors (CI exits 1 on them)
+                return page.request.post(BASE + path, data=json.dumps(body), headers={'content-type': 'application/json'}).status
+            codes = [api_status(B, '/api/email', {'invite': 'qa75inv', 'code': 'QAQAQ-75757'}) for _ in range(3)]
             check(codes == [200, 200, 429], 'PH-075: at most 3 emails per invitation per hour (%s)' % codes)
-            r = api(B, '/api/email', {'invite': 'seed-missing', 'code': 'QAQAQ-75757'})
-            check(r['status'] == 404, 'PH-075: an unknown invitation is refused (got %s)' % r['status'])
+            st404 = api_status(B, '/api/email', {'invite': 'seed-missing', 'code': 'QAQAQ-75757'})
+            check(st404 == 404, 'PH-075: an unknown invitation is refused (got %s)' % st404)
             r = api(B, '/api/db/op', {'op': 'update', 'path': 'invites/qa75inv', 'data': {'status': 'revoked', 'revokedAt': '2026-12-18T10:05:00.000Z'}})
             check(r['status'] == 200, 'PH-075: test invitation revoked (got %s)' % r['status'])
             r = api(A, '/api/email', {'invite': 'qa75inv', 'code': 'QAQAQ-75757'})
