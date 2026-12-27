@@ -50,3 +50,8 @@ Code rules: no new external services or dependencies without an owner decision c
   - Each commit on the combined branch lists its PH ids in the commit subject (`PH-076: ...`) so product and qa can find what to verify with `git log origin/main..<combined> --oneline`.
   - Apify (W51 check): no Instagram Scraper changelog entry after 03.12 (bare numeric IDs, hashtag degradation; we use neither). TikTok changelog not found for the 2nd week ("kontrol edilemedi"). No code change.
   - Cloudflare (W51 check): Browser Run `/crawl` `ownedZoneCrawl` (18.12) — we do not crawl; `cf init --from-worker` (17.12) is cf CLI, switching stays an owner decision. No Workers/DO/Wrangler change; compatibility date stays `2026-09-01`.
+- **2026-W52**
+  - Evidence W52: PH-076 (`357236b`) and PH-078 (`feadca4`) went onto the combined branch as one commit each with the PH id in the subject; no new branch or card; 4 tested no-op sprints. PH-078 was found by checking exit codes in a no-op run, not only "0 failed": keep checking `$?` of all three suites before writing "0 hata".
+  - The next P1 on the combined branch is PH-083 (`deps` PH-046, PH-071): a file in `trashed` state never reaches a customer — not in sync, `/api/db/doc` or search — and `/_blob` answers 404 for a customer caller. Add a hosted_e2e check: agency trashes a supporting file, the brand's sync has no such doc and its blob link returns 404. One commit `PH-083: ...`, no new card.
+  - Apify (W52 check): no Instagram Scraper changelog entry after 03.12; TikTok changelog could not be read for the 3rd week ("kontrol edilemedi"). No code change.
+  - Cloudflare (W52 check): DO SQLite export via cf CLI (22.12), gRPC on Workers (23.12) — we adopt neither; compatibility date stays `2026-09-01`.
