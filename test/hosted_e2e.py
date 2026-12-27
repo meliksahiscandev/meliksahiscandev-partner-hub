@@ -512,6 +512,41 @@ def main():
             check('Summer Glow' in B.locator('.crumbs').inner_text(), 'open customer session gets the project back live after restore')
             st = state(B)
             check(sorted(k for k, v in st.get('influencers', {}).items() if v.get('projectId') == PRID) == kids_inf and all(k in st.get('files', {}) for k in kids_files) and blob_status(B, '/_blob/' + asset) == 200, 'after restore the customer sees the same creators and files again')
+            print('14c. A trashed file is hidden from the customer (PH-083)', flush=True)
+            all_files = state(A)['files']
+            names = [v.get('name') for v in all_files.values() if v.get('status') in ('active', 'trashed')]
+            fid, f83 = next(((k, v) for k, v in kids_files.items() if v.get('assetId') and v.get('status') == 'active' and names.count(v.get('name')) == 1), (None, None))
+            check(fid is not None, 'PH-083: a customer-visible file with a unique name to trash')
+            a83 = f83['assetId']
+            check(blob_status(B, '/_blob/' + a83) == 200, 'PH-083: customer can download %s before the trash' % f83['name'])
+            seq1 = api(B, '/api/db/sync?since=0')['body']['seq']
+            nav(A, '#files'); A.click('.tab:has-text("All files")'); A.wait_for_selector('button[aria-label="Move %s to trash"]' % f83['name'])
+            A.locator('button[aria-label="Move %s to trash"]' % f83['name']).first.click(); A.wait_for_selector('.modal:has-text("Move to trash?")')
+            A.locator('.modal button:has-text("Move to trash")').click(); A.wait_for_selector('.modal:has-text("Move to trash?")', state='detached')
+            for _ in range(20):
+                if state(A)['files'][fid]['status'] == 'trashed': break
+                A.wait_for_timeout(250)
+            check(state(A)['files'][fid]['status'] == 'trashed', 'PH-083: agency moved the file to the trash')
+            shot(A, '14c_agency_file_trashed')
+            inc = {d['path']: d for d in api(B, '/api/db/sync?since=%d' % seq1)['body']['docs']}
+            check(inc.get('files/' + fid, {}).get('deleted') is True, 'PH-083: live sync tells the customer to drop the trashed file')
+            check(fid not in state(B).get('files', {}), 'PH-083: full customer sync has no trashed file')
+            check(api(B, '/api/db/doc?path=files/' + fid)['body'].get('exists') is False, 'PH-083: direct customer read of the trashed file: exists false')
+            check(not any(d['path'] == 'files/' + fid for d in api(B, '/api/db/list?col=files')['body']['docs']), 'PH-083: customer file list has no trashed file')
+            check(blob_status(B, '/_blob/' + a83) == 404, 'PH-083: customer cannot download the trashed file (404)')
+            check(blob_status(A, '/_blob/' + a83) == 200, 'PH-083: agency still opens the trashed file')
+            # A live copy of the same bytes in a partnership the customer cannot read does not reopen the link.
+            r = api(A, '/api/db/op', {'op': 'set', 'path': 'files/qa83copy', 'data': {'id': 'qa83copy', 'name': 'qa83-copy.bin', 'assetId': a83, 'partnershipId': 'qa83-other', 'status': 'active', 'folder': 'Supporting materials', 'createdAt': '2026-12-27T10:00:00.000Z'}})
+            check(r['status'] == 200, 'PH-083: agency adds a live copy outside the customer\'s partnership (got %s)' % r['status'])
+            check(blob_status(B, '/_blob/' + a83) == 404, 'PH-083: trashed record + live copy elsewhere is still 404 for the customer')
+            r = api(A, '/api/db/op', {'op': 'delete', 'path': 'files/qa83copy'})
+            check(r['status'] == 200, 'PH-083: test copy removed')
+            nav(A, '#files'); A.click('.tab:has-text("Trash")'); A.locator('tr:has-text("%s") button:has-text("Restore")' % f83['name']).first.click(); toast(A, 'File restored')
+            B.wait_for_timeout(1200)
+            check(state(B).get('files', {}).get(fid, {}).get('status') == 'active', 'PH-083: after restore the customer sees the file again')
+            check(blob_status(B, '/_blob/' + a83) == 200, 'PH-083: after restore the customer downloads the file again (200)')
+            nav(A, '#files'); A.click('.tab:has-text("Trash")'); A.wait_for_timeout(400)
+            check(A.locator('tr:has-text("%s") button:has-text("Restore")' % f83['name']).count() == 0, 'PH-083: the restored file left the agency trash')
             print('15. Masterfile import and Fetch all', flush=True)
             nav(A, '#p.' + PID + '.projects'); A.wait_for_selector('h1:has-text("Unilever")')
             btn(A, 'New project').first.click(); A.fill('#pj-name', 'Import Test'); A.select_option('#pj-msa', index=1); A.click('.modal .opt:has-text("Vaseline")')
