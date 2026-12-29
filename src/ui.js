@@ -35,7 +35,12 @@ function readHash() {
   try { const h = (location.hash || '').slice(1); const parts = h.split('.'); if (parts[0] === 'p' && parts[1]) return { view: 'partnership', id: parts[1], tab: parts[2] }; if (parts[0] === 'j' && parts[1]) return { view: 'project', id: parts[1], tab: parts[2] }; if (parts[0] === 'd' && parts[1]) return { view: 'dashboards', id: parts[1] }; if (VIEWS.includes(parts[0])) return { view: parts[0] }; } catch (e) { }
   return { view: 'home' };
 }
-function writeHash(r) { try { const h = r.view === 'partnership' ? 'p.' + r.id + (r.tab ? '.' + r.tab : '') : r.view === 'project' ? 'j.' + r.id + (r.tab ? '.' + r.tab : '') : r.view === 'dashboards' && r.id ? 'd.' + r.id : r.view === 'home' ? '' : r.view; history.replaceState(null, '', h ? '#' + h : location.pathname + location.search); } catch (e) { } }
+/* every page or tab change is its own history entry, so the browser's Back and Forward move between them (PH-084) */
+function writeHash(r) { try { const h = r.view === 'partnership' ? 'p.' + r.id + (r.tab ? '.' + r.tab : '') : r.view === 'project' ? 'j.' + r.id + (r.tab ? '.' + r.tab : '') : r.view === 'dashboards' && r.id ? 'd.' + r.id : r.view === 'home' ? '' : r.view; if ((location.hash || '').slice(1) === h) return; history.pushState(null, '', h ? '#' + h : location.pathname + location.search); } catch (e) { } }
+/* text typed into the open dialog since it opened, to tell whether Back would throw it away; choices and files do not count */
+function typedFields() { try { return Array.from(document.querySelectorAll('.modal textarea, .modal input')).filter(el => el.tagName === 'TEXTAREA' || /^(text|search|email|url|tel|number|password)$/.test(el.type)); } catch (e) { return []; } }
+function snapModal() { const m = new Map(); typedFields().forEach(el => m.set(el, el.value)); return m; }
+function modalTyped(snap) { return !!snap && typedFields().some(el => snap.has(el) && snap.get(el) !== el.value); }
 
 /* ---------- modal & feedback ---------- */
 function Modal({ title, onClose, children, footer, wide }) {
@@ -100,7 +105,18 @@ function App() {
   const go = useCallback(r => { setRoute(r); setNavOpen(false); setModal(null); writeHash(r); try { window.scrollTo(0, 0); } catch (e) { } }, []);
   const openModal = useCallback((type, props) => setModal({ type, props: props || {} }), []);
   const closeModal = useCallback(() => setModal(null), []);
-  useEffect(() => { const h = () => { setRoute(readHash()); setModal(null); }; window.addEventListener('hashchange', h); return () => window.removeEventListener('hashchange', h); }, []);
+  const modalSnap = useRef(null), here = useRef(location.href);
+  useEffect(() => { modalSnap.current = null; if (!modal) return; const t = setTimeout(() => { modalSnap.current = snapModal(); }, 0); return () => clearTimeout(t); }, [modal]);
+  useEffect(() => { here.current = location.href; });
+  useEffect(() => {
+    const h = () => { // popstate and hashchange both arrive for one Back: act once per address
+      if (location.href === here.current) return;
+      if (modalTyped(modalSnap.current) && !window.confirm('Discard changes? What you typed in this dialog will be lost.')) { try { history.pushState(null, '', here.current); } catch (e) { } return; }
+      here.current = location.href; setRoute(readHash()); setModal(null);
+    };
+    window.addEventListener('popstate', h); window.addEventListener('hashchange', h);
+    return () => { window.removeEventListener('popstate', h); window.removeEventListener('hashchange', h); };
+  }, []);
   const ctx = { s, role, route, go, openModal, closeModal };
   const gated = role.status !== 'ok';
   return html`<${Ctx.Provider} value=${ctx}>

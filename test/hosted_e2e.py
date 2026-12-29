@@ -1449,6 +1449,42 @@ def main():
             check(not any(e.get('id') == 'own74' for d in state(B).get('audit', {}).values() for e in (d.get('events') or {}).values()), 'PH-074: agency-only lines still stay hidden from the brand')
             nav(A, '#activity'); A.wait_for_selector('#act-q', timeout=12000); A.fill('#act-q', 'QA 74'); A.wait_for_timeout(400)
             shot(A, 'h26_activity_after_forgery')
+
+            # PH-084: page and tab changes are history entries; Back and Forward move between them.
+            nav(B, '#p.' + PID); B.wait_for_selector('h1')
+            nav(B, '#j.' + PRID + '.masterfile'); B.wait_for_selector('#deliv-table')
+            hist0 = B.evaluate('() => history.length')
+            B.locator('.tabs [role=tab]:has-text("Content review")').click(); B.wait_for_selector('#review-table')
+            check(B.evaluate('() => location.hash') == '#j.' + PRID + '.review' and B.evaluate('() => history.length') == hist0 + 1, 'PH-084: a tab change adds one history entry')
+            B.locator('.tabs [role=tab]:has-text("Content review")').click(); B.wait_for_timeout(300)
+            check(B.evaluate('() => history.length') == hist0 + 1, 'PH-084: clicking the open tab again adds no entry')
+            B.go_back(); B.wait_for_selector('#deliv-table', timeout=8000)
+            check(B.evaluate('() => location.hash') == '#j.' + PRID + '.masterfile' and B.locator('.tabs [role=tab][aria-selected=true]').inner_text().find('Masterfile') >= 0, 'PH-084: Back returns to the masterfile tab')
+            B.go_forward(); B.wait_for_selector('#review-table', timeout=8000)
+            check(B.evaluate('() => location.hash') == '#j.' + PRID + '.review', 'PH-084: Forward opens Content review again')
+            B.go_back(); B.wait_for_selector('#deliv-table', timeout=8000); B.go_back(); B.wait_for_timeout(700)
+            check(B.evaluate('() => location.hash') == '#p.' + PID and B.url.startswith(BASE) and '/login' not in B.url, 'PH-084: a second Back returns to the partnership page, still signed in (%s)' % B.url)
+            check(B.locator('h1').first.inner_text().strip() != '', 'PH-084: the previous page is rendered after Back')
+            shot(B, 'h27_brand_after_back')
+            # A dialog with typed text: Back asks first, "keep editing" keeps the dialog and the text.
+            nav(A, '#partnerships'); A.wait_for_selector('h1:has-text("Partnerships")')
+            nav(A, '#home'); A.wait_for_timeout(300)
+            btn(A, 'New partnership').first.click(); A.fill('#np-name', 'Geri Tuşu Testi')
+            asked = []
+            A.once('dialog', lambda d: (asked.append(d.message), d.dismiss()))
+            A.go_back(); A.wait_for_timeout(700)
+            check(len(asked) == 1 and 'Discard' in asked[0], 'PH-084: Back with typed text asks before discarding (%s)' % asked)
+            check(A.locator('#np-name').count() == 1 and A.input_value('#np-name') == 'Geri Tuşu Testi', 'PH-084: keep editing leaves the dialog and the typed name')
+            shot(A, 'h27_agency_back_keeps_dialog')
+            A.once('dialog', lambda d: d.accept())
+            A.go_back(); A.wait_for_timeout(700)
+            check(A.locator('#np-name').count() == 0 and A.evaluate('() => location.hash') == '#partnerships', 'PH-084: discarding closes the dialog and goes back')
+            check(not any(v.get('name') == 'Geri Tuşu Testi' for v in state(A)['partnerships'].values()), 'PH-084: nothing was created by the discarded dialog')
+            btn(A, 'New partnership').first.click(); A.wait_for_selector('#np-name')
+            asked2 = []
+            A.once('dialog', lambda d: (asked2.append(d.message), d.dismiss()))
+            A.go_back(); A.wait_for_timeout(700)
+            check(not asked2 and A.locator('#np-name').count() == 0, 'PH-084: an untouched dialog closes on Back without asking')
         except Exception as e:
             print('ERROR', type(e).__name__, e, flush=True)
             if not isinstance(e, Fail):

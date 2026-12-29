@@ -388,6 +388,11 @@ def main():
             rv = [a['review'] for v in docs('influencers').values() for a in v.get('assignments', {}).values() if not a.get('removed')]
             check(all(r['status'] == 'approved' for r in rv) and len(rv) == 4, 'all four previews approved')
             check(any(len(r.get('versions', {})) == 2 for r in rv), 'revision kept as version 2')
+            h0 = page.evaluate('() => history.length')
+            page.locator('.tabs [role=tab]:has-text("Masterfile")').click(); page.wait_for_timeout(300)
+            check(page.evaluate('() => location.hash') == '#j.' + PRID + '.masterfile' and page.evaluate('() => history.length') == h0 + 1, 'PH-084: a tab change is a history entry')
+            page.go_back(); page.wait_for_timeout(500)
+            check(page.evaluate('() => location.hash') == '#j.' + PRID + '.review' and page.locator('.tabs [role=tab][aria-selected=true]:has-text("Content review")').count() == 1, 'PH-084: Back returns to Content review')
 
             # ============ 12. submission with screenshots ============
             print('12. Content submitted + screenshots', flush=True)
