@@ -1467,9 +1467,14 @@ def main():
             check(B.locator('h1').first.inner_text().strip() != '', 'PH-084: the previous page is rendered after Back')
             shot(B, 'h27_brand_after_back')
             # A dialog with typed text: Back asks first, "keep editing" keeps the dialog and the text.
+            # PH-085: start from a clean page (no search text or open result list left by earlier steps) and a dialog that is really open.
+            if A.locator('#global-search').count():
+                A.fill('#global-search', ''); A.keyboard.press('Escape'); A.evaluate('() => document.activeElement && document.activeElement.blur()')
             nav(A, '#partnerships'); A.wait_for_selector('h1:has-text("Partnerships")')
-            nav(A, '#home'); A.wait_for_timeout(300)
-            btn(A, 'New partnership').first.click(); A.fill('#np-name', 'Geri Tuşu Testi')
+            nav(A, '#home'); A.wait_for_selector('h1:has-text("Overview")'); A.wait_for_timeout(300)
+            btn(A, 'New partnership').first.click(); A.wait_for_selector('.modal #np-name', state='visible', timeout=8000)
+            check(A.locator('.modal #np-name').count() == 1 and A.evaluate('() => location.hash') in ('', '#home') and (A.locator('#global-search').count() == 0 or A.input_value('#global-search') == ''), 'PH-085: the New partnership dialog is open on a clean Overview page before Back is pressed')
+            A.fill('#np-name', 'Geri Tuşu Testi')
             asked = []
             A.once('dialog', lambda d: (asked.append(d.message), d.dismiss()))
             A.go_back(); A.wait_for_timeout(700)
@@ -1485,6 +1490,21 @@ def main():
             A.once('dialog', lambda d: (asked2.append(d.message), d.dismiss()))
             A.go_back(); A.wait_for_timeout(700)
             check(not asked2 and A.locator('#np-name').count() == 0, 'PH-084: an untouched dialog closes on Back without asking')
+            # PH-085: text typed the instant the dialog appears (before the page settles) still counts as typed.
+            nav(A, '#home'); A.wait_for_selector('h1:has-text("Overview")'); A.wait_for_timeout(300)
+            A.evaluate('''() => new Promise(res => {
+              const mo = new MutationObserver(() => { const el = document.querySelector('.modal #np-name'); if (!el) return; mo.disconnect();
+                const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(el, 'Hızlı yazım'); el.dispatchEvent(new Event('input', { bubbles: true })); res(); });
+              mo.observe(document.body, { childList: true, subtree: true });
+              Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === 'New partnership').click(); })''')
+            A.wait_for_selector('.modal #np-name', state='visible', timeout=8000)
+            asked3 = []
+            A.once('dialog', lambda d: (asked3.append(d.message), d.dismiss()))
+            A.go_back(); A.wait_for_timeout(700)
+            check(len(asked3) == 1 and A.locator('#np-name').count() == 1 and A.input_value('#np-name') == 'Hızlı yazım', 'PH-085: text typed as the dialog opens still asks before Back discards it (%s)' % asked3)
+            A.once('dialog', lambda d: d.accept())
+            A.go_back(); A.wait_for_timeout(700)
+            check(A.locator('#np-name').count() == 0, 'PH-085: discarding the fast-typed dialog closes it')
         except Exception as e:
             print('ERROR', type(e).__name__, e, flush=True)
             if not isinstance(e, Fail):
